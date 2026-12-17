@@ -1,40 +1,40 @@
 from datetime import datetime
 
 from fastapi import APIRouter, HTTPException
-from sqlalchemy import select, or_, false
+from sqlalchemy import false, or_, select
 from sqlalchemy.orm import selectinload
 
 from app.constants import ACTIVE_ORDER_STATUSES, NON_KITCHEN_STATIONS
-from app.dependencies import waiter_user, db_dep
+from app.dependencies import db_dep, waiter_user
 from app.models import (
     DiningTable,
+    Ingredient,
+    IngredientStock,
     MenuCategory,
+    MenuIngredient,
     MenuItem,
     MenuItemVariant,
     Order,
     OrderItem,
-    MenuIngredient,
-    Ingredient,
-    IngredientStock,
     StockMovements,
 )
 from app.schemas.waiter_schema import (
-    OpenOrderRequest,
     AddOrderItemRequest,
-    UpdateOrderItemRequest,
+    AddOrderItemResponse,
+    DeductedIngredientResponse,
+    DeleteOrderItemResponse,
+    FreeTableResponse,
     MenuCategoryResponse,
     MenuItemResponse,
     MenuVariantResponse,
-    FreeTableResponse,
+    OpenOrderRequest,
     OpenOrderResponse,
-    OrderResponse,
     OrderItemResponse,
-    AddOrderItemResponse,
-    UpdateOrderItemResponse,
-    DeleteOrderItemResponse,
-    SubmitOrderResponse,
-    DeductedIngredientResponse,
+    OrderResponse,
     ServeOrderItemResponse,
+    SubmitOrderResponse,
+    UpdateOrderItemRequest,
+    UpdateOrderItemResponse,
 )
 
 router = APIRouter(prefix="/waiter", tags=["Waiter"])
@@ -113,6 +113,7 @@ def _get_order_item(db, order: Order, item_id: int) -> OrderItem:
         raise HTTPException(status_code=400, detail="Item bu orderga tegishli emas")
     return item
 
+
 @router.get("/menu", response_model=list[MenuCategoryResponse])
 def get_menu(user: waiter_user, db: db_dep):
 
@@ -174,20 +175,22 @@ def get_menu(user: waiter_user, db: db_dep):
     return result
 
 
-
 @router.get("/tables/free", response_model=list[FreeTableResponse])
 def get_free_tables(user: waiter_user, db: db_dep):
 
     stmt = (
         select(DiningTable)
-        .where(DiningTable.restaurant_id == user.restaurant_id, DiningTable.status == "free")
+        .where(
+            DiningTable.restaurant_id == user.restaurant_id,
+            DiningTable.status == "free",
+        )
         .order_by(DiningTable.table_no)
     )
     tables = db.scalars(stmt).all()
 
     return tables
-    
-    
+
+
 @router.post("/orders/open", response_model=OpenOrderResponse, status_code=201)
 def open_order(data: OpenOrderRequest, user: waiter_user, db: db_dep):
 
@@ -274,12 +277,7 @@ def search_orders(q: str, user: waiter_user, db: db_dep):
         )
     )
 
-    stmt = (
-        _order_query()
-        .where(Order.id.in_(matching_ids))
-        .order_by(Order.id.desc())
-        .limit(50)
-    )
+    stmt = _order_query().where(Order.id.in_(matching_ids)).order_by(Order.id.desc()).limit(50)
     return [_order_response(order) for order in db.scalars(stmt).all()]
 
 
@@ -319,7 +317,9 @@ def add_order_item(order_id: int, data: AddOrderItemRequest, user: waiter_user, 
     order = _get_own_order(db, order_id, user, lock=True)
 
     if order.status not in ACTIVE_ORDER_STATUSES:
-        raise HTTPException(status_code=400, detail="Faqat open yoki submitted orderga item qo'shiladi")
+        raise HTTPException(
+            status_code=400, detail="Faqat open yoki submitted orderga item qo'shiladi"
+        )
 
     menu_item = db.scalar(
         select(MenuItem).where(
@@ -387,12 +387,17 @@ def update_order_item(
     order = _get_own_order(db, order_id, user, lock=True)
 
     if order.status not in ACTIVE_ORDER_STATUSES:
-        raise HTTPException(status_code=400, detail="Faqat open yoki submitted orderdagi itemni o'zgartiriladi")
+        raise HTTPException(
+            status_code=400,
+            detail="Faqat open yoki submitted orderdagi itemni o'zgartiriladi",
+        )
 
     item = _get_order_item(db, order, item_id)
 
     if item.status != "new":
-        raise HTTPException(status_code=400, detail="Oshxonaga yuborilgan itemni o'zgartirib bo'lmaydi")
+        raise HTTPException(
+            status_code=400, detail="Oshxonaga yuborilgan itemni o'zgartirib bo'lmaydi"
+        )
 
     payload = data.model_dump(exclude_unset=True)
 
@@ -421,12 +426,17 @@ def delete_order_item(order_id: int, item_id: int, user: waiter_user, db: db_dep
     order = _get_own_order(db, order_id, user, lock=True)
 
     if order.status not in ACTIVE_ORDER_STATUSES:
-        raise HTTPException(status_code=400, detail="Faqat open yoki submitted orderdagi itemlar o'chiriladi")
+        raise HTTPException(
+            status_code=400,
+            detail="Faqat open yoki submitted orderdagi itemlar o'chiriladi",
+        )
 
     item = _get_order_item(db, order, item_id)
 
     if item.status != "new":
-        raise HTTPException(status_code=400, detail="Oshxonaga yuborilgan itemni o'chirib bo'lmaydi")
+        raise HTTPException(
+            status_code=400, detail="Oshxonaga yuborilgan itemni o'chirib bo'lmaydi"
+        )
 
     db.delete(item)
     db.commit()
@@ -465,7 +475,9 @@ def submit_order(order_id: int, user: waiter_user, db: db_dep):
     order = _get_own_order(db, order_id, user, lock=True, full=True)
 
     if order.status not in ACTIVE_ORDER_STATUSES:
-        raise HTTPException(status_code=400, detail="Faqat open yoki submitted order submit qilinadi")
+        raise HTTPException(
+            status_code=400, detail="Faqat open yoki submitted order submit qilinadi"
+        )
 
     new_items = [item for item in order.items if item.status == "new"]
 
@@ -473,11 +485,13 @@ def submit_order(order_id: int, user: waiter_user, db: db_dep):
         raise HTTPException(status_code=400, detail="Yangi item yo'q")
 
     ingredient_totals: dict[int, float] = {}
+    recipes_by_item: dict[int, list[MenuIngredient]] = {}
 
     for order_item in new_items:
         recipes = db.scalars(
             select(MenuIngredient).where(MenuIngredient.menu_item_id == order_item.menu_item_id)
         ).all()
+        recipes_by_item[order_item.id] = recipes
 
         if not recipes:
             raise HTTPException(
@@ -536,12 +550,26 @@ def submit_order(order_id: int, user: waiter_user, db: db_dep):
         )
         db.add(movement)
 
+    cost_by_ingredient = dict(
+        db.execute(
+            select(Ingredient.id, Ingredient.cost_price).where(
+                Ingredient.id.in_(ingredient_totals.keys())
+            )
+        ).all()
+    )
+
     now = datetime.now()
     order.status = "submitted"
     order.submitted_at = now
 
     for item in new_items:
         item.sent_at = now
+        item.unit_cost = round(
+            sum(
+                recipe.qty_required * (cost_by_ingredient.get(recipe.ingredient_id) or 0)
+                for recipe in recipes_by_item[item.id]
+            )
+        )
         if item.menu_item and item.menu_item.station in NON_KITCHEN_STATIONS:
             # Ichimlik/shirinlik oshxonadan o'tmaydi - darhol berishga tayyor
             item.status = "ready"

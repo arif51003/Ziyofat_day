@@ -1,11 +1,12 @@
 import hashlib
-from datetime import datetime, timezone, timedelta
-from fastapi import HTTPException
-from sqlalchemy import select
-from passlib.context import CryptContext
-from jose import jwt, JWTError
-from app.config import settings
+from datetime import UTC, datetime, timedelta
 
+from fastapi import HTTPException
+from jose import JWTError, jwt
+from passlib.context import CryptContext
+from sqlalchemy import select
+
+from app.config import settings
 
 pwd_context = CryptContext(schemes=["argon2"], deprecated="auto")
 
@@ -23,7 +24,9 @@ def verify_password(plain_password: str, hashed_password: str):
 
 
 def generate_jwt_tokens(
-    user_id: int, is_access_only: bool = False, access_expires_delta: timedelta | None = None
+    user_id: int,
+    is_access_only: bool = False,
+    access_expires_delta: timedelta | None = None,
 ):
     access_token = jwt.encode(
         algorithm=settings.ALGORITHM,
@@ -31,7 +34,7 @@ def generate_jwt_tokens(
         claims={
             "sub": str(user_id),
             "type": "access",
-            "exp": datetime.now(timezone.utc)
+            "exp": datetime.now(UTC)
             + (access_expires_delta or timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)),
         },
     )
@@ -45,8 +48,7 @@ def generate_jwt_tokens(
         claims={
             "sub": str(user_id),
             "type": "refresh",
-            "exp": datetime.now(timezone.utc)
-            + timedelta(days=settings.REFRESH_TOKEN_EXPIRE_DAYS),
+            "exp": datetime.now(UTC) + timedelta(days=settings.REFRESH_TOKEN_EXPIRE_DAYS),
         },
     )
 
@@ -55,11 +57,9 @@ def generate_jwt_tokens(
 
 def decode_jwt_token(token: str, expected_type: str | None = None):
     try:
-        payload = jwt.decode(
-            token, settings.SECRET_KEY, algorithms=[settings.ALGORITHM]
-        )
+        payload = jwt.decode(token, settings.SECRET_KEY, algorithms=[settings.ALGORITHM])
     except JWTError as e:
-        raise HTTPException(status_code=401, detail=f"Invalid token: {e}")
+        raise HTTPException(status_code=401, detail=f"Invalid token: {e}") from e
 
     if expected_type is not None and payload.get("type") != expected_type:
         raise HTTPException(status_code=401, detail="Invalid token type")

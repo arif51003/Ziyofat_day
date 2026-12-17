@@ -50,23 +50,39 @@ def get_revenue_report(
     )
     orders = db.scalars(stmt).all()
 
-    menu_item_ids = {item.menu_item_id for order in orders for item in order.items}
+    # Tannarx savdo paytida order_item.unit_cost ga muzlatilgan. U bo'sh bo'lgan
+    # (hech qachon submit qilinmagan, masalan qo'lda kiritilgan) itemlar uchungina
+    # joriy ingredient narxidan hisoblaymiz.
+    legacy_menu_item_ids = {
+        item.menu_item_id for order in orders for item in order.items if item.unit_cost is None
+    }
 
     recipes_by_menu_item: dict[int, list[MenuIngredient]] = defaultdict(list)
-    if menu_item_ids:
+    cost_by_ingredient: dict[int, int] = {}
+    if legacy_menu_item_ids:
         recipes = db.scalars(
-            select(MenuIngredient).where(MenuIngredient.menu_item_id.in_(menu_item_ids))
+            select(MenuIngredient).where(MenuIngredient.menu_item_id.in_(legacy_menu_item_ids))
         ).all()
         for recipe in recipes:
             recipes_by_menu_item[recipe.menu_item_id].append(recipe)
 
         ingredient_ids = {r.ingredient_id for r in recipes}
-        ingredients = db.scalars(
-            select(Ingredient).where(Ingredient.id.in_(ingredient_ids))
-        ).all()
-        cost_by_ingredient = {ing.id: ing.cost_price for ing in ingredients}
-    else:
-        cost_by_ingredient = {}
+        if ingredient_ids:
+            ingredients = db.scalars(
+                select(Ingredient).where(Ingredient.id.in_(ingredient_ids))
+            ).all()
+            cost_by_ingredient = {ing.id: ing.cost_price for ing in ingredients}
+
+    def item_cost(item) -> int:
+        if item.unit_cost is not None:
+            return item.unit_cost * item.qty
+        return round(
+            sum(
+                recipe.qty_required * (cost_by_ingredient.get(recipe.ingredient_id) or 0)
+                for recipe in recipes_by_menu_item.get(item.menu_item_id, [])
+            )
+            * item.qty
+        )
 
     buckets: dict[str, dict[str, int]] = {}
 
@@ -76,11 +92,7 @@ def get_revenue_report(
 
         bucket["orders_count"] += 1
         bucket["revenue"] += sum(item.qty * item.unit_price for item in order.items)
-
-        for item in order.items:
-            for recipe in recipes_by_menu_item.get(item.menu_item_id, []):
-                unit_cost = cost_by_ingredient.get(recipe.ingredient_id, 0)
-                bucket["cost"] += round(recipe.qty_required * item.qty * unit_cost)
+        bucket["cost"] += sum(item_cost(item) for item in order.items)
 
     bucket_list = [
         RevenueBucket(

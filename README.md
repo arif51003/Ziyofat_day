@@ -291,6 +291,7 @@ Qo'shimcha qoidalar:
 
 - **Ichimliklar** va **Shirinliklar** stansiyasidagi taomlar oshxonadan o'tmaydi: `submit` paytida ular darhol `ready` bo'ladi va ofitsiant ularni to'g'ridan-to'g'ri mijozga beradi (`app/constants.py` → `NON_KITCHEN_STATIONS`).
 - Kassa faqat oshxonaga **yuborilgan** itemlar uchun hisob qiladi. Buyurtmada yuborilmagan (`new`) item bo'lsa, uni yopib bo'lmaydi.
+- Har bir itemning tannarxi oshxonaga yuborilgan paytda `order_item.unit_cost` ga yozib qo'yiladi. Keyin ingredient narxi o'zgarsa ham o'tgan davr hisobotidagi tannarx va foyda o'zgarmaydi.
 - Oshxonaga hech narsa yuborilmagan (`open`) buyurtmani ofitsiant bekor qila oladi (`cancelled`), stol bo'shaydi.
 - Stol ochish, ombordan ayirish va to'lov qatorlari bloklanadi (`SELECT ... FOR UPDATE`), shuning uchun parallel so'rovlar ombordan ortiqcha ayira olmaydi, ortiqcha to'lov ham o'tmaydi.
 

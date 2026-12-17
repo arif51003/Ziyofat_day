@@ -17,24 +17,25 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from sqlalchemy import event, text
+
 from app.database import SessionLocal
 from app.models import (
-    Restaurant,
-    User,
+    AuditLog,
     DiningTable,
+    Ingredient,
+    IngredientStock,
     MenuCategory,
+    MenuIngredient,
     MenuItem,
     MenuItemVariant,
-    Ingredient,
-    MenuIngredient,
-    IngredientStock,
     Order,
     OrderItem,
     Payment,
-    AuditLog,
+    Restaurant,
+    User,
 )
 from app.utils import hash_password
-from sqlalchemy import event, text
 
 DEMO_RESTAURANT_CODE = "ziyofat"
 
@@ -81,7 +82,7 @@ def seed_restaurant(db) -> Restaurant:
     @event.listens_for(db, "before_flush")
     def _assign_restaurant(session, _ctx, _instances):
         for obj in session.new:
-            if hasattr(obj, "restaurant_id") and getattr(obj, "restaurant_id") is None:
+            if hasattr(obj, "restaurant_id") and obj.restaurant_id is None:
                 obj.restaurant_id = restaurant.id
 
     return restaurant
@@ -116,8 +117,16 @@ def seed_users(db) -> dict[str, User]:
 
 def seed_tables(db) -> dict[str, DiningTable]:
     layout = [
-        ("1", 2), ("2", 2), ("3", 4), ("4", 4), ("5", 4),
-        ("6", 6), ("7", 6), ("8", 8), ("9", 4), ("10", 2),
+        ("1", 2),
+        ("2", 2),
+        ("3", 4),
+        ("4", 4),
+        ("5", 4),
+        ("6", 6),
+        ("7", 6),
+        ("8", 8),
+        ("9", 4),
+        ("10", 2),
     ]
     tables = {
         table_no: DiningTable(table_no=table_no, capacity=cap, status="free")
@@ -137,9 +146,7 @@ def seed_categories(db) -> dict[str, MenuCategory]:
         ("Ichimliklar", 5),
         ("Shirinliklar", 6),
     ]
-    categories = {
-        name: MenuCategory(name=name, sort_order=order) for name, order in names
-    }
+    categories = {name: MenuCategory(name=name, sort_order=order) for name, order in names}
     db.add_all(categories.values())
     db.flush()
     return categories
@@ -168,9 +175,33 @@ def seed_ingredients(db) -> dict[str, Ingredient]:
         "Mineral suv (idish)": ("dona", 20, 100),
     }
 
+    # 1 uom birligining taxminiy tan narxi (so'm)
+    cost_prices = {
+        "Guruch": 16000,
+        "Mol go'shti": 95000,
+        "Tovuq go'shti": 38000,
+        "Piyoz": 4000,
+        "Sabzi": 5000,
+        "Kartoshka": 5000,
+        "Pomidor": 12000,
+        "Bodring": 10000,
+        "Un": 7000,
+        "Sut": 11000,
+        "Tuxum": 1400,
+        "Choy bargi": 80000,
+        "Shakar": 13000,
+        "O'simlik yog'i": 22000,
+        "Non": 3000,
+        "Pishloq": 90000,
+        "Limon": 2500,
+        "Mineral suv (idish)": 3000,
+    }
+
     ingredients = {}
     for name, (uom, min_stock, _stock) in data.items():
-        ingredients[name] = Ingredient(name=name, uom=uom, min_stock=min_stock)
+        ingredients[name] = Ingredient(
+            name=name, uom=uom, min_stock=min_stock, cost_price=cost_prices[name]
+        )
     db.add_all(ingredients.values())
     db.flush()
 
@@ -184,122 +215,212 @@ def seed_menu(db, categories, ingredients) -> dict[str, MenuItem]:
     # name -> (category, base_price, description, station, recipe[(ingredient, qty)])
     items_data = {
         "Achchiq-chuchuk salat": (
-            "Salatlar", 15000, "Pomidor, bodring va piyozdan tayyorlangan yengil salat",
+            "Salatlar",
+            15000,
+            "Pomidor, bodring va piyozdan tayyorlangan yengil salat",
             "Salatlar sexi",
             [("Pomidor", 0.15), ("Bodring", 0.10), ("Piyoz", 0.05)],
         ),
         "Vitamin salat": (
-            "Salatlar", 18000, "Sabzi va tuxum bilan tayyorlangan sog'lom salat",
+            "Salatlar",
+            18000,
+            "Sabzi va tuxum bilan tayyorlangan sog'lom salat",
             "Salatlar sexi",
             [("Sabzi", 0.15), ("Tuxum", 1), ("Kartoshka", 0.10)],
         ),
         "Tsezar salat (tovuq bilan)": (
-            "Salatlar", 28000, "Tovuq go'shti, pishloq va pomidor bilan Tsezar salat",
+            "Salatlar",
+            28000,
+            "Tovuq go'shti, pishloq va pomidor bilan Tsezar salat",
             "Salatlar sexi",
             [("Tovuq go'shti", 0.15), ("Pomidor", 0.05), ("Pishloq", 0.05)],
         ),
         "Mastava": (
-            "Sho'rvalar", 20000, "Guruch va go'sht bilan an'anaviy sho'rva",
+            "Sho'rvalar",
+            20000,
+            "Guruch va go'sht bilan an'anaviy sho'rva",
             "Issiq sex",
-            [("Guruch", 0.10), ("Mol go'shti", 0.15), ("Kartoshka", 0.10), ("Sabzi", 0.05), ("Piyoz", 0.05)],
+            [
+                ("Guruch", 0.10),
+                ("Mol go'shti", 0.15),
+                ("Kartoshka", 0.10),
+                ("Sabzi", 0.05),
+                ("Piyoz", 0.05),
+            ],
         ),
         "Shurpa": (
-            "Sho'rvalar", 25000, "Go'sht va sabzavotlar bilan boy sho'rva",
+            "Sho'rvalar",
+            25000,
+            "Go'sht va sabzavotlar bilan boy sho'rva",
             "Issiq sex",
-            [("Mol go'shti", 0.20), ("Kartoshka", 0.15), ("Sabzi", 0.05), ("Piyoz", 0.05), ("Pomidor", 0.05)],
+            [
+                ("Mol go'shti", 0.20),
+                ("Kartoshka", 0.15),
+                ("Sabzi", 0.05),
+                ("Piyoz", 0.05),
+                ("Pomidor", 0.05),
+            ],
         ),
         "Osh (Palov)": (
-            "Issiq taomlar", 35000, "An'anaviy o'zbek oshi",
+            "Issiq taomlar",
+            35000,
+            "An'anaviy o'zbek oshi",
             "Issiq sex",
-            [("Guruch", 0.25), ("Mol go'shti", 0.20), ("Sabzi", 0.15), ("Piyoz", 0.05), ("O'simlik yog'i", 0.05)],
+            [
+                ("Guruch", 0.25),
+                ("Mol go'shti", 0.20),
+                ("Sabzi", 0.15),
+                ("Piyoz", 0.05),
+                ("O'simlik yog'i", 0.05),
+            ],
         ),
         "Lag'mon": (
-            "Issiq taomlar", 30000, "Qo'lda cho'zilgan xamir va go'shtli sous bilan",
+            "Issiq taomlar",
+            30000,
+            "Qo'lda cho'zilgan xamir va go'shtli sous bilan",
             "Issiq sex",
-            [("Un", 0.20), ("Mol go'shti", 0.15), ("Sabzi", 0.05), ("Piyoz", 0.05), ("Pomidor", 0.10)],
+            [
+                ("Un", 0.20),
+                ("Mol go'shti", 0.15),
+                ("Sabzi", 0.05),
+                ("Piyoz", 0.05),
+                ("Pomidor", 0.10),
+            ],
         ),
         "Manti": (
-            "Issiq taomlar", 28000, "Bug'da pishirilgan go'shtli manti (5 dona)",
+            "Issiq taomlar",
+            28000,
+            "Bug'da pishirilgan go'shtli manti (5 dona)",
             "Issiq sex",
             [("Un", 0.15), ("Mol go'shti", 0.20), ("Piyoz", 0.08)],
         ),
         "Chuchvara": (
-            "Issiq taomlar", 26000, "Go'shtli mayda chuchvara sho'rvada",
+            "Issiq taomlar",
+            26000,
+            "Go'shtli mayda chuchvara sho'rvada",
             "Issiq sex",
             [("Un", 0.10), ("Mol go'shti", 0.12), ("Piyoz", 0.05)],
         ),
         "Norin": (
-            "Issiq taomlar", 32000, "Qo'lda tayyorlangan xamir va go'sht bilan sovuq taom",
+            "Issiq taomlar",
+            32000,
+            "Qo'lda tayyorlangan xamir va go'sht bilan sovuq taom",
             "Issiq sex",
             [("Un", 0.15), ("Mol go'shti", 0.20), ("Piyoz", 0.05)],
         ),
         "Tovuq shashlik": (
-            "Issiq taomlar", 25000, "Ko'mirda pishirilgan tovuq shashlik (2 shish)",
+            "Issiq taomlar",
+            25000,
+            "Ko'mirda pishirilgan tovuq shashlik (2 shish)",
             "Grill",
             [("Tovuq go'shti", 0.30), ("Piyoz", 0.05)],
         ),
         "Mol go'shti shashlik": (
-            "Issiq taomlar", 35000, "Ko'mirda pishirilgan mol go'shti shashlik (2 shish)",
+            "Issiq taomlar",
+            35000,
+            "Ko'mirda pishirilgan mol go'shti shashlik (2 shish)",
             "Grill",
             [("Mol go'shti", 0.30), ("Piyoz", 0.05)],
         ),
         "Dimlama": (
-            "Issiq taomlar", 30000, "Sabzavot va go'sht bilan dimlab pishirilgan taom",
+            "Issiq taomlar",
+            30000,
+            "Sabzavot va go'sht bilan dimlab pishirilgan taom",
             "Issiq sex",
-            [("Kartoshka", 0.20), ("Mol go'shti", 0.20), ("Sabzi", 0.10), ("Piyoz", 0.05), ("Pomidor", 0.10)],
+            [
+                ("Kartoshka", 0.20),
+                ("Mol go'shti", 0.20),
+                ("Sabzi", 0.10),
+                ("Piyoz", 0.05),
+                ("Pomidor", 0.10),
+            ],
         ),
         "Gamburger": (
-            "Fast-food", 22000, "Mol go'shti kotleti, sabzavotlar bilan burger",
+            "Fast-food",
+            22000,
+            "Mol go'shti kotleti, sabzavotlar bilan burger",
             "Fast-food sexi",
-            [("Non", 1), ("Mol go'shti", 0.15), ("Pomidor", 0.03), ("Bodring", 0.03), ("Piyoz", 0.02)],
+            [
+                ("Non", 1),
+                ("Mol go'shti", 0.15),
+                ("Pomidor", 0.03),
+                ("Bodring", 0.03),
+                ("Piyoz", 0.02),
+            ],
         ),
         "Xot-dog": (
-            "Fast-food", 15000, "Klassik xot-dog",
+            "Fast-food",
+            15000,
+            "Klassik xot-dog",
             "Fast-food sexi",
             [("Non", 1), ("Mol go'shti", 0.10), ("Pomidor", 0.02)],
         ),
         "Lavash (tovuq)": (
-            "Fast-food", 20000, "Tovuq go'shti va sabzavotlar bilan lavash",
+            "Fast-food",
+            20000,
+            "Tovuq go'shti va sabzavotlar bilan lavash",
             "Fast-food sexi",
-            [("Non", 1), ("Tovuq go'shti", 0.15), ("Pomidor", 0.03), ("Bodring", 0.03), ("Piyoz", 0.02)],
+            [
+                ("Non", 1),
+                ("Tovuq go'shti", 0.15),
+                ("Pomidor", 0.03),
+                ("Bodring", 0.03),
+                ("Piyoz", 0.02),
+            ],
         ),
         "Somsa (qiyma)": (
-            "Fast-food", 12000, "Tandirda pishirilgan go'shtli somsa",
+            "Fast-food",
+            12000,
+            "Tandirda pishirilgan go'shtli somsa",
             "Fast-food sexi",
             [("Un", 0.10), ("Mol go'shti", 0.12), ("Piyoz", 0.04)],
         ),
         "Somsa (tovuq)": (
-            "Fast-food", 12000, "Tandirda pishirilgan tovuqli somsa",
+            "Fast-food",
+            12000,
+            "Tandirda pishirilgan tovuqli somsa",
             "Fast-food sexi",
             [("Un", 0.10), ("Tovuq go'shti", 0.12), ("Piyoz", 0.04)],
         ),
         "Qora choy": (
-            "Ichimliklar", 8000, "Choynakda tortilgan qora choy",
+            "Ichimliklar",
+            8000,
+            "Choynakda tortilgan qora choy",
             "Ichimliklar",
             [("Choy bargi", 0.01)],
         ),
         "Ko'k choy": (
-            "Ichimliklar", 8000, "Choynakda tortilgan ko'k choy",
+            "Ichimliklar",
+            8000,
+            "Choynakda tortilgan ko'k choy",
             "Ichimliklar",
             [("Choy bargi", 0.01)],
         ),
         "Limonad": (
-            "Ichimliklar", 12000, "Uy sharoitida tayyorlangan limonad",
+            "Ichimliklar",
+            12000,
+            "Uy sharoitida tayyorlangan limonad",
             "Ichimliklar",
             [("Limon", 1), ("Shakar", 0.03)],
         ),
         "Mineral suv": (
-            "Ichimliklar", 6000, "Gazlangan mineral suv",
+            "Ichimliklar",
+            6000,
+            "Gazlangan mineral suv",
             "Ichimliklar",
             [("Mineral suv (idish)", 1)],
         ),
         "Napoleon tort": (
-            "Shirinliklar", 18000, "Qatlamli krem tort (bo'lak)",
+            "Shirinliklar",
+            18000,
+            "Qatlamli krem tort (bo'lak)",
             "Shirinliklar",
             [("Un", 0.08), ("Sut", 0.05), ("Tuxum", 1), ("Shakar", 0.05)],
         ),
         "Muzqaymoq": (
-            "Shirinliklar", 12000, "Sut va shakar asosidagi muzqaymoq",
+            "Shirinliklar",
+            12000,
+            "Sut va shakar asosidagi muzqaymoq",
             "Shirinliklar",
             [("Sut", 0.10), ("Shakar", 0.03)],
         ),
@@ -465,6 +586,22 @@ def seed_orders(db, users, tables, menu_items):
     tables["7"].status = "reserved"
 
     db.flush()
+
+    # Yuborilgan itemlarga savdo paytidagi tannarxni yozamiz (submit shunday qiladi)
+    db.execute(
+        text(
+            """
+            UPDATE order_item oi
+            SET unit_cost = COALESCE((
+                SELECT ROUND(SUM(mi.qty_required * i.cost_price))
+                FROM menu_ingredient mi
+                JOIN ingredients i ON i.id = mi.ingredient_id
+                WHERE mi.menu_item_id = oi.menu_item_id
+            ), 0)
+            WHERE oi.status <> 'new'
+            """
+        )
+    )
     return {"order1": order1, "order2": order2, "order3": order3, "total1": total1}
 
 
@@ -499,7 +636,9 @@ def seed_audit_log(db, users, order_ctx):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        "--yes", action="store_true", help="Tasdiqlashsiz ishga tushirish (baza tozalanadi!)"
+        "--yes",
+        action="store_true",
+        help="Tasdiqlashsiz ishga tushirish (baza tozalanadi!)",
     )
     args = parser.parse_args()
 

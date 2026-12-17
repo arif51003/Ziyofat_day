@@ -1,9 +1,9 @@
-from fastapi import APIRouter, UploadFile, Form, File
+from fastapi import APIRouter, File, Form, UploadFile
 
 from app.database import db_dep
+from app.dependencies import current_user
 from app.media import save_image
 from app.schemas import UserProfileResponse
-from app.dependencies import current_user
 
 router = APIRouter(prefix="/user", tags=["User"])
 

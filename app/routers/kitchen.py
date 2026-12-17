@@ -5,15 +5,16 @@ from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
 from app.constants import NON_KITCHEN_STATIONS
-from app.dependencies import kitchen_user, db_dep
-from app.models import Order, OrderItem, MenuItem
+from app.dependencies import db_dep, kitchen_user
+from app.models import MenuItem, Order, OrderItem
 from app.schemas.kitchen import (
+    KitchenActionResponse,
     KitchenOrderItemResponse,
     KitchenOrderResponse,
-    KitchenActionResponse,
 )
 
 router = APIRouter(prefix="/kitchen", tags=["Kitchen"])
+
 
 @router.get("/order-items/queue", response_model=list[KitchenOrderItemResponse])
 def get_kitchen_queue(user: kitchen_user, db: db_dep):
@@ -56,8 +57,8 @@ def get_kitchen_queue(user: kitchen_user, db: db_dep):
         )
         for item in items
     ]
-    
-    
+
+
 @router.get("/orders/{order_id}", response_model=KitchenOrderResponse)
 def get_kitchen_order(order_id: int, user: kitchen_user, db: db_dep):
 
@@ -113,7 +114,8 @@ def get_kitchen_order(order_id: int, user: kitchen_user, db: db_dep):
         closed_at=order.closed_at,
         items=items,
     )
-    
+
+
 @router.post("/order-items/{item_id}/start", response_model=KitchenActionResponse)
 def start_preparing(item_id: int, user: kitchen_user, db: db_dep):
 
@@ -150,8 +152,8 @@ def start_preparing(item_id: int, user: kitchen_user, db: db_dep):
         status=item.status,
         ready_at=item.ready_at,
     )
-    
-    
+
+
 @router.post("/order-items/{item_id}/ready", response_model=KitchenActionResponse)
 def mark_item_ready(item_id: int, user: kitchen_user, db: db_dep):
 

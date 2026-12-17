@@ -2,21 +2,20 @@ import os
 from pathlib import Path
 
 from fastapi import FastAPI
-from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse, JSONResponse
-
-from app.routers import (
-    login_router,
-    waiter_router,
-    user_router,
-    cashier_router,
-    kitchen_router,
-    reports_router,
-)
+from fastapi.staticfiles import StaticFiles
 
 # from app.middleware.dbmiddleware import DBSessionMiddleware
 from app.admin.settings import admin
 from app.config import settings
+from app.routers import (
+    cashier_router,
+    kitchen_router,
+    login_router,
+    reports_router,
+    user_router,
+    waiter_router,
+)
 
 app = FastAPI(title="ZIYOFAT-DAY")
 
@@ -31,7 +30,6 @@ app.include_router(kitchen_router)
 app.include_router(reports_router)
 
 
-
 admin.mount_to(app=app)
 
 
@@ -41,13 +39,11 @@ os.makedirs(settings.MEDIA_PATH, exist_ok=True)
 app.mount("/static", StaticFiles(directory=settings.MEDIA_PATH), name="uploads")
 
 # Serve frontend assets
-try:
-    app.mount("/css", StaticFiles(directory="frontend/css"), name="css")
-    app.mount("/js", StaticFiles(directory="frontend/js"), name="js")
-except Exception as e:
-    print(f"Warning: Could not mount frontend static files: {e}")
+app.mount("/css", StaticFiles(directory="frontend/css"), name="css")
+app.mount("/js", StaticFiles(directory="frontend/js"), name="js")
 
 FRONTEND_DIR = Path("frontend").resolve()
+
 
 # Serve index.html for all non-API routes (SPA support)
 # This must be last so API routes are matched first
@@ -55,7 +51,16 @@ FRONTEND_DIR = Path("frontend").resolve()
 async def serve_frontend(full_path: str):
     """Serve index.html for SPA routing"""
     # Skip API routes
-    api_prefixes = {"auth", "waiter", "kitchen", "cashier", "user", "admin", "static", "reports"}
+    api_prefixes = {
+        "auth",
+        "waiter",
+        "kitchen",
+        "cashier",
+        "user",
+        "admin",
+        "static",
+        "reports",
+    }
     if full_path.split("/", 1)[0] in api_prefixes:
         return JSONResponse({"detail": "Not found"}, status_code=404)
 
@@ -68,11 +73,11 @@ async def serve_frontend(full_path: str):
         and requested_path.is_relative_to(FRONTEND_DIR)
         and requested_path.is_file()
     ):
-        if full_path.endswith('.css'):
+        if full_path.endswith(".css"):
             return FileResponse(requested_path, media_type="text/css")
-        elif full_path.endswith('.js'):
+        elif full_path.endswith(".js"):
             return FileResponse(requested_path, media_type="application/javascript")
-        elif full_path.endswith('.html'):
+        elif full_path.endswith(".html"):
             return FileResponse(requested_path, media_type="text/html")
         return FileResponse(requested_path)
 

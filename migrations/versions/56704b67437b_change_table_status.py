@@ -6,17 +6,17 @@ Create Date: 2026-03-01 07:15:47.510591
 
 """
 
-from typing import Sequence, Union
+from collections.abc import Sequence
 
-from alembic import op
 import sqlalchemy as sa
+from alembic import op
 from sqlalchemy.dialects import postgresql
 
 # revision identifiers, used by Alembic.
 revision: str = "56704b67437b"
-down_revision: Union[str, Sequence[str], None] = "dda04903e2ff"
-branch_labels: Union[str, Sequence[str], None] = None
-depends_on: Union[str, Sequence[str], None] = None
+down_revision: str | Sequence[str] | None = "dda04903e2ff"
+branch_labels: str | Sequence[str] | None = None
+depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
@@ -25,9 +25,7 @@ def upgrade() -> None:
     op.alter_column(
         "dining_table",
         "status",
-        existing_type=postgresql.ENUM(
-            "free", "occupied", "reserved", name="table_status"
-        ),
+        existing_type=postgresql.ENUM("free", "occupied", "reserved", name="table_status"),
         type_=sa.String(),
         nullable=True,
         existing_server_default=sa.text("'free'::table_status"),

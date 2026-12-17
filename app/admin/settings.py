@@ -1,39 +1,40 @@
 from starlette_admin.contrib.sqla import Admin
 
+from app.admin.auth import JSONAuthProvider
 from app.database import engine
 from app.models import (
-    User,
-    Restaurant,
-    MenuCategory,
-    MenuItem,
+    AuditLog,
     DiningTable,
-    Payment,
+    Ingredient,
+    IngredientStock,
+    MenuCategory,
+    MenuIngredient,
+    MenuItem,
+    MenuItemVariant,
     Order,
     OrderItem,
-    AuditLog,
-    MenuItemVariant,
-    Ingredient,
-    MenuIngredient,
-    IngredientStock,
-    StockMovements
+    Payment,
+    Restaurant,
+    StockMovements,
+    User,
 )
+
 from .views import (
-    UserAdminView,
-    RestaurantView,
-    MenuCategoryView,
-    MenuItemView,
-    TableViews,
-    PaymentView,
-    OrdersView,
-    OrderItemView,
-    MenuVariantView,
     AuditLogView,
-    IngredientsView,
-    MenuIngredientsView,
     IngredientStockView,
-    StockMovementsView
+    IngredientsView,
+    MenuCategoryView,
+    MenuIngredientsView,
+    MenuItemView,
+    MenuVariantView,
+    OrderItemView,
+    OrdersView,
+    PaymentView,
+    RestaurantView,
+    StockMovementsView,
+    TableViews,
+    UserAdminView,
 )
-from app.admin.auth import JSONAuthProvider
 
 admin = Admin(
     engine=engine,

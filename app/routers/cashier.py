@@ -11,9 +11,9 @@ from app.schemas.cashier import (
     CashierOrderItemResponse,
     CashierOrderSummaryResponse,
     CashierUnpaidOrderResponse,
+    CloseOrderResponse,
     CreatePaymentRequest,
     PaymentResponse,
-    CloseOrderResponse,
 )
 
 router = APIRouter(prefix="/cashier", tags=["Cashier"])
@@ -24,6 +24,7 @@ def _billable_total(order: Order) -> int:
     ofitsiant hali o'zgartirishi/o'chirishi mumkin - ular uchun pul olinsa,
     o'chirilgach buyurtma ortiqcha to'langan holda qotib qolardi."""
     return sum(item.qty * item.unit_price for item in order.items if item.status != "new")
+
 
 @router.get("/orders/unpaid", response_model=list[CashierUnpaidOrderResponse])
 def get_unpaid_orders(user: cashier_user, db: db_dep):
@@ -160,8 +161,8 @@ def get_order_summary(order_id: int, user: cashier_user, db: db_dep):
         paid_amount=paid_amount,
         remaining_amount=remaining_amount,
     )
-    
-    
+
+
 @router.post("/orders/{order_id}/pay", response_model=PaymentResponse, status_code=201)
 def create_payment(order_id: int, data: CreatePaymentRequest, user: cashier_user, db: db_dep):
 
@@ -270,8 +271,4 @@ def close_order(order_id: int, user: cashier_user, db: db_dep):
     db.commit()
     db.refresh(order)
 
-    return CloseOrderResponse(
-        order_id=order.id,
-        status=order.status,
-        closed_at=order.closed_at
-    )
+    return CloseOrderResponse(order_id=order.id, status=order.status, closed_at=order.closed_at)

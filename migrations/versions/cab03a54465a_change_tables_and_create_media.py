@@ -6,17 +6,16 @@ Create Date: 2026-02-25 10:25:11.011444
 
 """
 
-from typing import Sequence, Union
+from collections.abc import Sequence
 
-from alembic import op
 import sqlalchemy as sa
-
+from alembic import op
 
 # revision identifiers, used by Alembic.
 revision: str = "cab03a54465a"
-down_revision: Union[str, Sequence[str], None] = "ebdb6e43a011"
-branch_labels: Union[str, Sequence[str], None] = None
-depends_on: Union[str, Sequence[str], None] = None
+down_revision: str | Sequence[str] | None = "ebdb6e43a011"
+branch_labels: str | Sequence[str] | None = None
+depends_on: str | Sequence[str] | None = None
 
 
 def upgrade() -> None:
@@ -29,15 +28,11 @@ def upgrade() -> None:
         sa.PrimaryKeyConstraint("id"),
     )
     op.add_column("menu_item", sa.Column("img_id", sa.BigInteger(), nullable=True))
-    op.create_foreign_key(
-        None, "menu_item", "media", ["img_id"], ["id"], ondelete="SET NULL"
-    )
+    op.create_foreign_key(None, "menu_item", "media", ["img_id"], ["id"], ondelete="SET NULL")
     op.add_column("users", sa.Column("avatar_id", sa.BigInteger(), nullable=True))
     op.alter_column("users", "first_name", existing_type=sa.VARCHAR(), nullable=True)
     op.alter_column("users", "last_name", existing_type=sa.VARCHAR(), nullable=True)
-    op.create_foreign_key(
-        None, "users", "media", ["avatar_id"], ["id"], ondelete="SET NULL"
-    )
+    op.create_foreign_key(None, "users", "media", ["avatar_id"], ["id"], ondelete="SET NULL")
     # ### end Alembic commands ###
 
 

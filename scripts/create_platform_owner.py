@@ -27,9 +27,7 @@ def main():
     db = SessionLocal()
     try:
         existing = (
-            db.query(User)
-            .filter(User.username == username, User.restaurant_id.is_(None))
-            .first()
+            db.query(User).filter(User.username == username, User.restaurant_id.is_(None)).first()
         )
         if existing:
             print(f"'{username}' nomli platforma egasi allaqachon mavjud (id={existing.id}).")

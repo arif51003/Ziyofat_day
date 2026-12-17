@@ -1,6 +1,6 @@
 from datetime import datetime, timedelta
 
-from fastapi import APIRouter, HTTPException, Depends, Form, Request, Response
+from fastapi import APIRouter, Depends, Form, HTTPException, Request, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel
 from sqlalchemy import select
@@ -10,16 +10,16 @@ from sqlalchemy.orm import joinedload
 from app.config import settings
 from app.database import db_dep
 from app.dependencies import admin_user
-from app.schemas import RefreshTokenRequest
 from app.models import Restaurant, User
+from app.schemas import RefreshTokenRequest
 from app.utils import (
-    verify_password,
-    generate_jwt_tokens,
-    decode_jwt_token,
-    hash_password,
-    has_active_subscription,
-    is_token_blacklisted,
     blacklist_token,
+    decode_jwt_token,
+    generate_jwt_tokens,
+    has_active_subscription,
+    hash_password,
+    is_token_blacklisted,
+    verify_password,
 )
 
 MIN_PASSWORD_LENGTH = 6
@@ -55,7 +55,11 @@ def _user_out(user: User) -> dict:
         "is_admin": user.is_admin,
         "is_platform_owner": user.is_platform_owner,
         "restaurant": (
-            {"id": user.restaurant.id, "name": user.restaurant.name, "code": user.restaurant.code}
+            {
+                "id": user.restaurant.id,
+                "name": user.restaurant.name,
+                "code": user.restaurant.code,
+            }
             if user.restaurant
             else None
         ),
@@ -151,7 +155,7 @@ async def register_restaurant(
 
     existing = db.scalar(select(Restaurant).where(Restaurant.code == restaurant_code))
     if existing:
-        raise HTTPException(status_code=400, detail="Bu restoran kodi band")
+        raise HTTPException(status_code=400, detail="Bu restoran kodi band") from None
 
     restaurant = Restaurant(
         name=restaurant_name,
@@ -179,7 +183,7 @@ async def register_restaurant(
     except IntegrityError:
         # Ikki so'rov bir vaqtda bir xil kodni olsa
         db.rollback()
-        raise HTTPException(status_code=400, detail="Bu restoran kodi band")
+        raise HTTPException(status_code=400, detail="Bu restoran kodi band") from None
     db.refresh(admin_user_obj)
     admin_user_obj.restaurant = restaurant
 
@@ -201,9 +205,7 @@ async def refresh(db: db_dep, data: RefreshTokenRequest):
 
     user_id = decoded_data["sub"]
 
-    user = db.scalar(
-        select(User).where(User.id == user_id).options(joinedload(User.restaurant))
-    )
+    user = db.scalar(select(User).where(User.id == user_id).options(joinedload(User.restaurant)))
     if not user or user.is_deleted or not user.is_active:
         raise HTTPException(status_code=401, detail="User not found yoki faol emas")
     if not has_active_subscription(user.restaurant):
@@ -249,6 +251,7 @@ async def logout(
 
     return {"detail": "Logout successfully"}
 
+
 VALID_ROLES = {"waiter", "kitchen", "cashier"}
 
 
@@ -271,9 +274,7 @@ async def create_user(
             detail=f"Noto'g'ri role. Ruxsat etilgan: {', '.join(sorted(VALID_ROLES))}",
         )
 
-    stmt = select(User).where(
-        User.username == username, User.restaurant_id == admin.restaurant_id
-    )
+    stmt = select(User).where(User.username == username, User.restaurant_id == admin.restaurant_id)
     existing_user = db.execute(stmt).scalars().first()
     if existing_user:
         raise HTTPException(status_code=400, detail="Username already exists")
@@ -287,7 +288,7 @@ async def create_user(
         role=role,
         first_name=first_name,
         last_name=last_name,
-        is_admin=is_admin
+        is_admin=is_admin,
     )
     db.add(new_user)
     db.commit()
@@ -299,5 +300,5 @@ async def create_user(
         "role": new_user.role,
         "first_name": new_user.first_name,
         "last_name": new_user.last_name,
-        "is_admin": new_user.is_admin
+        "is_admin": new_user.is_admin,
     }

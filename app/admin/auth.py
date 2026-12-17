@@ -4,17 +4,17 @@ from fastapi import HTTPException, Request, Response
 from starlette_admin.auth import AuthProvider
 from starlette_admin.exceptions import LoginFailed
 
+from app.config import settings
 from app.database import get_db
 from app.models import Restaurant, User
 from app.utils import (
-    verify_password,
-    generate_jwt_tokens,
+    blacklist_token,
     decode_jwt_token,
+    generate_jwt_tokens,
     has_active_subscription,
     is_token_blacklisted,
-    blacklist_token,
+    verify_password,
 )
-from app.config import settings
 
 
 class JSONAuthProvider(AuthProvider):
@@ -40,7 +40,10 @@ class JSONAuthProvider(AuthProvider):
                     raise LoginFailed("Restoran topilmadi.")
                 user = (
                     db.query(User)
-                    .filter(User.username == uname.strip(), User.restaurant_id == restaurant.id)
+                    .filter(
+                        User.username == uname.strip(),
+                        User.restaurant_id == restaurant.id,
+                    )
                     .first()
                 )
             else:

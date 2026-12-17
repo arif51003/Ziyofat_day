@@ -1,12 +1,10 @@
 from logging.config import fileConfig
 
-from sqlalchemy import engine_from_config
-from sqlalchemy import pool
-
 from alembic import context
+from sqlalchemy import engine_from_config, pool
 
-from app.database import DB_URL
-from app.models import *  # noqa
+import app.models  # noqa: F401  (modellarni Base.metadata ga ro'yxatdan o'tkazadi)
+from app.database import DB_URL, Base
 
 # this is the Alembic Config object, which provides
 # access to the values within the .ini file in use.

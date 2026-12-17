@@ -22,3 +22,18 @@ dependencies = [
 dev = [
     "ruff>=0.15.2",
 ]
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+extend-exclude = ["media_uploads"]
+
+[tool.ruff.lint]
+# Ruff versiyasidan qat'i nazar (global yoki .venv dagi) bir xil natija berishi uchun
+# qoidalar aniq ko'rsatilgan.
+select = ["E4", "E7", "E9", "F", "I", "UP", "B", "BLE", "PLE", "RUF"]
+ignore = [
+    "B008",    # FastAPI uslubi: Depends()/File()/Form() parametr default qiymatida turadi
+    "RUF012",  # starlette-admin ModelView sozlamalari class atributi sifatida beriladi
+    "RUF001", "RUF003",  # o'zbekcha matndagi ‘ ’ belgilari
+]

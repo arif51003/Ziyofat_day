@@ -1,11 +1,13 @@
-from typing import Any, Dict
+from typing import Any
+
 from fastapi import HTTPException
 from sqlalchemy import inspect as sa_inspect
+from starlette.datastructures import UploadFile
 from starlette.requests import Request
 from starlette_admin.contrib.sqla import ModelView
-from starlette.datastructures import UploadFile
 from starlette_admin.exceptions import FormValidationError
-from starlette_admin.fields import FileField, EnumField
+from starlette_admin.fields import EnumField, FileField
+
 from app.media import save_image
 from app.utils import hash_password
 
@@ -46,7 +48,7 @@ class TenantScopedView(ModelView):
     def get_details_query(self, request: Request):
         return self._scope(super().get_details_query(request), request)
 
-    async def before_create(self, request: Request, data: Dict[str, Any], obj: Any) -> None:
+    async def before_create(self, request: Request, data: dict[str, Any], obj: Any) -> None:
         user = getattr(request.state, "user", None)
         if user is not None and not user.is_platform_owner:
             obj.restaurant_id = user.restaurant_id
@@ -92,9 +94,7 @@ class UserAdminView(TenantScopedView):
     ]
     exclude_fields_from_edit = ["id", "avatar_id", "created_at", "updated_at"]
 
-    async def before_create(
-        self, request: Request, data: Dict[str, Any], obj: Any
-    ) -> None:
+    async def before_create(self, request: Request, data: dict[str, Any], obj: Any) -> None:
         pwd = data.get("password_hash")
         if not pwd:
             raise FormValidationError({"password_hash": "Parol kiritilishi shart"})
@@ -106,9 +106,7 @@ class UserAdminView(TenantScopedView):
         data.pop("img_file", None)
         await super().before_create(request, data, obj)
 
-    async def before_edit(
-        self, request: Request, data: Dict[str, Any], obj: Any
-    ) -> None:
+    async def before_edit(self, request: Request, data: dict[str, Any], obj: Any) -> None:
         pwd = data.get("password_hash")
         if not pwd:
             # Bo'sh qoldirilsa eski parol saqlanadi (forma uni "" bilan almashtirib qo'ygan)
@@ -135,14 +133,14 @@ def extract_upload(v) -> UploadFile | None:
     return None
 
 
-async def _attach_image(request: Request, data: Dict[str, Any], obj: Any, attr: str) -> None:
+async def _attach_image(request: Request, data: dict[str, Any], obj: Any, attr: str) -> None:
     """Save the uploaded "img_file" (if any) and point obj.<attr> at it."""
     up = extract_upload(data.get("img_file"))
     if up and up.filename:
         try:
             media = save_image(request.state.session, up.filename, await up.read())
         except HTTPException as e:
-            raise FormValidationError({"img_file": e.detail})
+            raise FormValidationError({"img_file": e.detail}) from e
         setattr(obj, attr, media.id)
 
 
@@ -151,7 +149,6 @@ class MenuCategoryView(TenantScopedView):
     exclude_fields_from_create = ["id", "created_at", "updated_at"]
     exclude_fields_from_edit = ["id", "created_at", "updated_at"]
     exclude_fields_from_detail = ["id", "sort_order", "created_at", "updated_at"]
-
 
 
 class MenuItemView(TenantScopedView):
@@ -180,9 +177,7 @@ class MenuItemView(TenantScopedView):
         "updated_at",
     ]
 
-    async def before_create(
-        self, request: Request, data: Dict[str, Any], obj: Any
-    ) -> None:
+    async def before_create(self, request: Request, data: dict[str, Any], obj: Any) -> None:
         # category -> category_id
         cat = data.get("category")
         if cat is not None:
@@ -194,9 +189,7 @@ class MenuItemView(TenantScopedView):
         data.pop("img_file", None)
         await super().before_create(request, data, obj)
 
-    async def before_edit(
-        self, request: Request, data: Dict[str, Any], obj: Any
-    ) -> None:
+    async def before_edit(self, request: Request, data: dict[str, Any], obj: Any) -> None:
         # category -> category_id (agar editda category o'zgartirilsa)
         if "category" in data:
             cat = data.get("category")
@@ -262,14 +255,18 @@ class MenuVariantView(TenantScopedView):
 class AuditLogView(TenantScopedView):
     pass
 
+
 class IngredientsView(TenantScopedView):
     pass
+
 
 class MenuIngredientsView(TenantScopedView):
     pass
 
+
 class IngredientStockView(TenantScopedView):
     pass
+
 
 class StockMovementsView(TenantScopedView):
     pass

@@ -1,13 +1,14 @@
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import Annotated
+
+from fastapi import Depends, HTTPException, status
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
 from sqlalchemy.orm import joinedload
-from fastapi import HTTPException, Depends, status
-from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+
 from app.database import db_dep
 from app.models import User
 from app.utils import decode_jwt_token, has_active_subscription, is_token_blacklisted
-
 
 jwt_security = HTTPBearer(auto_error=False)
 
@@ -25,9 +26,9 @@ def get_current_user_jwt(
         raise HTTPException(status_code=401, detail="Token in blacklist")
 
     user_id = decoded["sub"]
-    exp = datetime.fromtimestamp(decoded["exp"], tz=timezone.utc)
+    exp = datetime.fromtimestamp(decoded["exp"], tz=UTC)
 
-    if exp < datetime.now(timezone.utc):
+    if exp < datetime.now(UTC):
         raise HTTPException(status_code=401, detail="Token expired.")
 
     stmt = (
@@ -90,7 +91,9 @@ def require_admin(user: Annotated[User, Depends(get_current_user_jwt)]) -> User:
     return user
 
 
-def require_platform_owner(user: Annotated[User, Depends(get_current_user_jwt)]) -> User:
+def require_platform_owner(
+    user: Annotated[User, Depends(get_current_user_jwt)],
+) -> User:
     """Ensure user is the platform owner (manages restaurants/subscriptions, not tied to any one restaurant)"""
     if not user.is_platform_owner:
         raise HTTPException(
@@ -107,4 +110,3 @@ kitchen_user = Annotated[User, Depends(require_kitchen)]
 cashier_user = Annotated[User, Depends(require_cashier)]
 admin_user = Annotated[User, Depends(require_admin)]
 platform_owner_user = Annotated[User, Depends(require_platform_owner)]
-

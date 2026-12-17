@@ -1,18 +1,20 @@
 from datetime import datetime
+
 from fastapi import Request
 from sqlalchemy import (
+    JSON,
     BigInteger,
-    Integer,
-    String,
     Boolean,
-    ForeignKey,
     DateTime,
     Float,
-    JSON,
+    ForeignKey,
+    Integer,
+    String,
     UniqueConstraint,
     func,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
+
 from app.database import Base
 
 
@@ -20,9 +22,7 @@ class BaseModel(Base):
     __abstract__ = True
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
-    created_at: Mapped[datetime] = mapped_column(
-        DateTime(timezone=True), default=func.now()
-    )
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=func.now())
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=func.now(), onupdate=func.now()
     )
@@ -78,12 +78,10 @@ class User(BaseModel):
     orders: Mapped[list["Order"]] = relationship("Order", back_populates="waiter")
     avatar: Mapped["Media"] = relationship("Media", foreign_keys=[avatar_id])
     stock_movements: Mapped[list["StockMovements"]] = relationship(
-    "StockMovements",
-    back_populates="user"
+        "StockMovements", back_populates="user"
+    )
 
-
-)
-    def __admin_repr__(self,request:Request):
+    def __admin_repr__(self, request: Request):
         return self.username
 
     def __repr__(self):
@@ -92,9 +90,7 @@ class User(BaseModel):
 
 class DiningTable(BaseModel):
     __tablename__ = "dining_table"
-    __table_args__ = (
-        UniqueConstraint("restaurant_id", "table_no", name="uq_table_restaurant_no"),
-    )
+    __table_args__ = (UniqueConstraint("restaurant_id", "table_no", name="uq_table_restaurant_no"),)
 
     restaurant_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("restaurants.id"))
     table_no: Mapped[str] = mapped_column(String(3))
@@ -102,11 +98,11 @@ class DiningTable(BaseModel):
     status: Mapped[str] = mapped_column(String(10), nullable=True, default="free")
 
     orders = relationship("Order", back_populates="table")
-    
+
     def __repr__(self):
         return self.table_no
-    
-    def __admin_repr__(self,request:Request):
+
+    def __admin_repr__(self, request: Request):
         return self.table_no
 
 
@@ -127,9 +123,7 @@ class MenuItem(BaseModel):
     __tablename__ = "menu_item"
 
     restaurant_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("restaurants.id"))
-    category_id: Mapped[int] = mapped_column(
-        ForeignKey("menu_category.id"), nullable=True
-    )
+    category_id: Mapped[int] = mapped_column(ForeignKey("menu_category.id"), nullable=True)
     name: Mapped[str] = mapped_column(String(50))
     img_id: Mapped[int] = mapped_column(
         BigInteger, ForeignKey("media.id", ondelete="SET NULL"), nullable=True
@@ -142,14 +136,17 @@ class MenuItem(BaseModel):
     category = relationship("MenuCategory", back_populates="items")
     variants = relationship("MenuItemVariant", back_populates="menu_item")
     img: Mapped["Media"] = relationship("Media", foreign_keys=[img_id])
-    ingredients:Mapped[list["MenuIngredient"]] = relationship("MenuIngredient",back_populates="menu_item")
-    order_item=relationship("OrderItem",back_populates="menu_item")
-    
-    def __admin_repr__(self,request:Request):
+    ingredients: Mapped[list["MenuIngredient"]] = relationship(
+        "MenuIngredient", back_populates="menu_item"
+    )
+    order_item = relationship("OrderItem", back_populates="menu_item")
+
+    def __admin_repr__(self, request: Request):
         return self.name
-    
+
     def __repr__(self):
         return self.name
+
 
 class MenuItemVariant(BaseModel):
     __tablename__ = "menu_item_variant"
@@ -161,13 +158,15 @@ class MenuItemVariant(BaseModel):
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
 
     menu_item = relationship("MenuItem", back_populates="variants")
-    order_item= relationship("OrderItem",back_populates="variant")
+    order_item = relationship("OrderItem", back_populates="variant")
 
-    def __admin_repr__(self,request:Request):
+    def __admin_repr__(self, request: Request):
         return self.name
+
     def __repr__(self):
         return self.name
-    
+
+
 class Order(BaseModel):
     __tablename__ = "orders"
 
@@ -185,11 +184,12 @@ class Order(BaseModel):
     items = relationship("OrderItem", back_populates="order")
     payments = relationship("Payment", back_populates="order")
 
-    def __admin_repr__(self,request:Request):
+    def __admin_repr__(self, request: Request):
         return self.id
-    
+
     def __repr__(self):
         return f"{self.id} {self.table_id}"
+
 
 class OrderItem(BaseModel):
     __tablename__ = "order_item"
@@ -197,11 +197,12 @@ class OrderItem(BaseModel):
     restaurant_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("restaurants.id"))
     order_id: Mapped[int] = mapped_column(ForeignKey("orders.id"))
     menu_item_id: Mapped[int] = mapped_column(ForeignKey("menu_item.id"))
-    variant_id: Mapped[int] = mapped_column(
-        ForeignKey("menu_item_variant.id"), nullable=True
-    )
+    variant_id: Mapped[int] = mapped_column(ForeignKey("menu_item_variant.id"), nullable=True)
     qty: Mapped[int] = mapped_column(Integer)
     unit_price: Mapped[int] = mapped_column(BigInteger)
+    # 1 dona uchun tannarx, oshxonaga yuborilgan paytdagi ingredient narxlari bilan
+    # muzlatib qo'yiladi - keyin narx o'zgarsa ham o'tgan hisobotlar o'zgarmaydi.
+    unit_cost: Mapped[int] = mapped_column(BigInteger, nullable=True)
     status: Mapped[str] = mapped_column(String(20))
     note: Mapped[str] = mapped_column(String, nullable=True)
 
@@ -210,9 +211,8 @@ class OrderItem(BaseModel):
     served_at: Mapped[datetime] = mapped_column(DateTime, nullable=True)
 
     order = relationship("Order", back_populates="items")
-    menu_item=relationship("MenuItem",back_populates="order_item")
-    variant=relationship("MenuItemVariant",back_populates="order_item")
-
+    menu_item = relationship("MenuItem", back_populates="order_item")
+    variant = relationship("MenuItemVariant", back_populates="order_item")
 
 
 class Payment(BaseModel):
@@ -254,82 +254,66 @@ class TokenBlacklist(Base):
 
 
 class Ingredient(BaseModel):
-    __tablename__="ingredients"
+    __tablename__ = "ingredients"
 
     restaurant_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("restaurants.id"))
-    name:Mapped[str]= mapped_column(String(50))
-    uom:Mapped[str]=mapped_column(String(10))
-    min_stock:Mapped[int]= mapped_column(BigInteger)
-    cost_price:Mapped[int] = mapped_column(BigInteger, default=0)  # 1 uom birligining tan narxi
-    is_active:Mapped[bool] = mapped_column(Boolean,default=True)
-    
-    menu_ingredients: Mapped[list["MenuIngredient"]] = relationship(
-        back_populates="ingredient"
-    )
+    name: Mapped[str] = mapped_column(String(50))
+    uom: Mapped[str] = mapped_column(String(10))
+    min_stock: Mapped[int] = mapped_column(BigInteger)
+    cost_price: Mapped[int] = mapped_column(BigInteger, default=0)  # 1 uom birligining tan narxi
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
 
-    stock: Mapped["IngredientStock"] = relationship(
-        back_populates="ingredient",
-        uselist=False
-    )
+    menu_ingredients: Mapped[list["MenuIngredient"]] = relationship(back_populates="ingredient")
 
-    stock_movements: Mapped[list["StockMovements"]] = relationship(
-        back_populates="ingredient"
-    )
-    
+    stock: Mapped["IngredientStock"] = relationship(back_populates="ingredient", uselist=False)
+
+    stock_movements: Mapped[list["StockMovements"]] = relationship(back_populates="ingredient")
+
     def __repr__(self):
         return self.name
-    
+
 
 class MenuIngredient(BaseModel):
-    __tablename__="menu_ingredient"
+    __tablename__ = "menu_ingredient"
 
     restaurant_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("restaurants.id"))
-    menu_item_id:Mapped[int] = mapped_column(ForeignKey("menu_item.id"))
-    ingredient_id:Mapped[int] = mapped_column(ForeignKey("ingredients.id"))
-    qty_required:Mapped[float] = mapped_column(Float)
-    
-    ingredient: Mapped["Ingredient"] = relationship(
-        back_populates="menu_ingredients"
-    )
+    menu_item_id: Mapped[int] = mapped_column(ForeignKey("menu_item.id"))
+    ingredient_id: Mapped[int] = mapped_column(ForeignKey("ingredients.id"))
+    qty_required: Mapped[float] = mapped_column(Float)
+
+    ingredient: Mapped["Ingredient"] = relationship(back_populates="menu_ingredients")
 
     menu_item = relationship("MenuItem", back_populates="ingredients")
-    
+
     def __repr__(self):
         return f"{self.menu_item_id} {self.ingredient_id}"
-    
+
 
 class IngredientStock(BaseModel):
-    __tablename__="ingredient_stock"
+    __tablename__ = "ingredient_stock"
 
     restaurant_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("restaurants.id"))
-    ingredient_id:Mapped[int] = mapped_column(ForeignKey("ingredients.id"),unique=True)
-    qty_on_hand:Mapped[float] = mapped_column(Float)
-    
-    ingredient: Mapped["Ingredient"] = relationship(
-        back_populates="stock"
-    )
-    
+    ingredient_id: Mapped[int] = mapped_column(ForeignKey("ingredients.id"), unique=True)
+    qty_on_hand: Mapped[float] = mapped_column(Float)
+
+    ingredient: Mapped["Ingredient"] = relationship(back_populates="stock")
+
     def __repr__(self):
         return f"{self.ingredient_id} {self.qty_on_hand}"
-    
-    
+
+
 class StockMovements(BaseModel):
-    __tablename__="stock_movements"
+    __tablename__ = "stock_movements"
 
     restaurant_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("restaurants.id"))
-    ingredient_id:Mapped[int] = mapped_column(ForeignKey("ingredients.id"))
-    status:Mapped[str] = mapped_column(String(5))
-    qty:Mapped[float] = mapped_column(Float)
-    created_by:Mapped[int] = mapped_column(ForeignKey("users.id"))
-    
-    ingredient: Mapped["Ingredient"] = relationship(
-        back_populates="stock_movements"
-    )
+    ingredient_id: Mapped[int] = mapped_column(ForeignKey("ingredients.id"))
+    status: Mapped[str] = mapped_column(String(5))
+    qty: Mapped[float] = mapped_column(Float)
+    created_by: Mapped[int] = mapped_column(ForeignKey("users.id"))
 
-    user: Mapped["User"] = relationship(
-    "User",
-    back_populates="stock_movements"
-)
-    
+    ingredient: Mapped["Ingredient"] = relationship(back_populates="stock_movements")
+
+    user: Mapped["User"] = relationship("User", back_populates="stock_movements")
+
     def __repr__(self):
         return f"{self.created_by} {self.ingredient_id}"
