@@ -1,5 +1,5 @@
 import { apiCall } from '../api.js';
-import { store } from '../store.js';
+import { store, escapeHtml as esc } from '../store.js';
 
 export default async function renderKitchen() {
     const container = document.createElement('div');
@@ -26,7 +26,7 @@ export default async function renderKitchen() {
             <header style="display: flex; justify-content: space-between; align-items: center; padding: 16px 24px; border-bottom: 1px solid var(--c-border); background: var(--bg-secondary);">
                 <div>
                     <h1 style="margin: 0; font-size: 1.2rem;">Oshxona</h1>
-                    <p style="margin: 4px 0 0; color: var(--text-muted); font-size: 0.9rem;">${store.user?.username || 'User'}</p>
+                    <p style="margin: 4px 0 0; color: var(--text-muted); font-size: 0.9rem;">${esc(store.user?.username) || 'User'}</p>
                 </div>
                 <button id="logout-btn-top" style="padding: 8px 16px; background: var(--c-danger-alpha); color: var(--c-danger); border: none; border-radius: 4px; cursor: pointer;">
                     <i class="ri-logout-box-r-line"></i> Chiqish
@@ -51,9 +51,9 @@ export default async function renderKitchen() {
                             : newItems.map(o => `
                                 <div class="order-card" data-item-id="${o.id}">
                                     <ul class="order-item-list" style="list-style:none;padding:0;margin:0;">
-                                        <li style="font-weight: 600; font-size: 1.1rem; margin-bottom: 8px;">${o.menu_item_name}${o.variant_name ? ' (' + o.variant_name + ')' : ''}</li>
+                                        <li style="font-weight: 600; font-size: 1.1rem; margin-bottom: 8px;">${esc(o.menu_item_name)}${esc(o.variant_name) ? ' (' + esc(o.variant_name) + ')' : ''}</li>
                                         <li style="font-size: 1.3rem; font-weight: 700; color: var(--c-primary); margin-bottom: 8px;">${o.qty}x</li>
-                                        ${o.note ? `<li style="color:var(--c-warning);font-size:0.9rem;padding:8px;background:rgba(245,158,11,0.1);border-radius:4px;">📝 ${o.note}</li>` : ''}
+                                        ${esc(o.note) ? `<li style="color:var(--c-warning);font-size:0.9rem;padding:8px;background:rgba(245,158,11,0.1);border-radius:4px;">📝 ${esc(o.note)}</li>` : ''}
                                     </ul>
                                     <div style="display:flex; gap: 8px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--c-border);">
                                         <span style="font-size:0.8rem;color:var(--text-muted);flex:1;display:flex;align-items:center;"><i class="ri-time-line"></i> Yangi</span>
@@ -79,7 +79,7 @@ export default async function renderKitchen() {
                             : preparingItems.map(o => `
                                 <div class="order-card" data-item-id="${o.id}">
                                     <ul class="order-item-list" style="list-style:none;padding:0;margin:0;">
-                                        <li style="font-weight: 600; font-size: 1.1rem; margin-bottom: 8px;">${o.menu_item_name}${o.variant_name ? ' (' + o.variant_name + ')' : ''}</li>
+                                        <li style="font-weight: 600; font-size: 1.1rem; margin-bottom: 8px;">${esc(o.menu_item_name)}${esc(o.variant_name) ? ' (' + esc(o.variant_name) + ')' : ''}</li>
                                         <li style="font-size: 1.3rem; font-weight: 700; color: var(--c-primary); margin-bottom: 8px;">${o.qty}x</li>
                                     </ul>
                                     <div style="display:flex; gap: 8px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--c-border);">
@@ -106,7 +106,7 @@ export default async function renderKitchen() {
                             : readyItems.map(o => `
                                 <div class="order-card" style="background: var(--c-success-alpha); border: 2px solid var(--c-success);">
                                     <ul class="order-item-list" style="list-style:none;padding:0;margin:0;">
-                                        <li style="font-weight: 600; font-size: 1.1rem; margin-bottom: 8px;">${o.menu_item_name}${o.variant_name ? ' (' + o.variant_name + ')' : ''}</li>
+                                        <li style="font-weight: 600; font-size: 1.1rem; margin-bottom: 8px;">${esc(o.menu_item_name)}${esc(o.variant_name) ? ' (' + esc(o.variant_name) + ')' : ''}</li>
                                         <li style="font-size: 1.3rem; font-weight: 700; color: var(--c-success); margin-bottom: 8px;">${o.qty}x</li>
                                     </ul>
                                     <div style="margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--c-success);">

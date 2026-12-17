@@ -1,7 +1,6 @@
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 
 from fastapi import HTTPException, Request, Response
-from jose import jwt
 from starlette_admin.auth import AuthProvider
 from starlette_admin.exceptions import LoginFailed
 
@@ -12,6 +11,8 @@ from app.utils import (
     generate_jwt_tokens,
     decode_jwt_token,
     has_active_subscription,
+    is_token_blacklisted,
+    blacklist_token,
 )
 from app.config import settings
 
@@ -39,7 +40,7 @@ class JSONAuthProvider(AuthProvider):
                     raise LoginFailed("Restoran topilmadi.")
                 user = (
                     db.query(User)
-                    .filter(User.username == uname, User.restaurant_id == restaurant.id)
+                    .filter(User.username == uname.strip(), User.restaurant_id == restaurant.id)
                     .first()
                 )
             else:
@@ -49,17 +50,19 @@ class JSONAuthProvider(AuthProvider):
                     .first()
                 )
 
-            if not user or user.is_deleted:
-                raise LoginFailed("User not found.")
+            if (
+                not user
+                or user.is_deleted
+                or not password
+                or not verify_password(password, user.password_hash)
+            ):
+                raise LoginFailed("Login yoki parol noto'g'ri.")
 
             if not (user.is_admin or user.is_platform_owner):
-                raise LoginFailed("User is not admin.")
+                raise LoginFailed("Faqat admin kira oladi.")
 
             if not user.is_active:
-                raise LoginFailed("User is not active.")
-
-            if not verify_password(password, user.password_hash):
-                raise LoginFailed("Invalid password.")
+                raise LoginFailed("Foydalanuvchi faol emas.")
 
             if not has_active_subscription(user.restaurant):
                 raise LoginFailed("Restoran obunasi faol emas.")
@@ -85,10 +88,9 @@ class JSONAuthProvider(AuthProvider):
             value=token,
             httponly=True,
             max_age=expire_delta,
-            secure=True,
+            secure=request.url.scheme == "https",
             samesite="lax",
         )
-        db.close()
 
         return response
 
@@ -100,18 +102,18 @@ class JSONAuthProvider(AuthProvider):
 
         try:
             payload = decode_jwt_token(token, expected_type="access")
-        except (jwt.JWTError, HTTPException):
-            return None
+        except HTTPException:
+            return None  # imzo noto'g'ri yoki muddati o'tgan
 
         user_id: str = payload.get("sub")
         if user_id is None:
             return None
 
-        if payload.get("exp") < datetime.now(UTC).timestamp():
-            return None
-
         db = next(get_db())
         try:
+            if is_token_blacklisted(db, token):
+                return None
+
             user = db.query(User).filter(User.id == user_id).first()
 
             if user is None or user.is_deleted or not user.is_active:
@@ -132,5 +134,16 @@ class JSONAuthProvider(AuthProvider):
             db.close()
 
     async def logout(self, request: Request, response: Response) -> Response:
+        token = request.cookies.get("access_token")
+        if token:
+            db = next(get_db())
+            try:
+                decode_jwt_token(token, expected_type="access")
+                blacklist_token(db, token)
+                db.commit()
+            except HTTPException:
+                pass
+            finally:
+                db.close()
         response.delete_cookie("access_token")
         return response

@@ -18,6 +18,13 @@ from app.schemas.cashier import (
 
 router = APIRouter(prefix="/cashier", tags=["Cashier"])
 
+
+def _billable_total(order: Order) -> int:
+    """Faqat oshxonaga yuborilgan itemlar hisobga olinadi. "new" itemlarni
+    ofitsiant hali o'zgartirishi/o'chirishi mumkin - ular uchun pul olinsa,
+    o'chirilgach buyurtma ortiqcha to'langan holda qotib qolardi."""
+    return sum(item.qty * item.unit_price for item in order.items if item.status != "new")
+
 @router.get("/orders/unpaid", response_model=list[CashierUnpaidOrderResponse])
 def get_unpaid_orders(user: cashier_user, db: db_dep):
 
@@ -36,7 +43,7 @@ def get_unpaid_orders(user: cashier_user, db: db_dep):
     result: list[CashierUnpaidOrderResponse] = []
 
     for order in orders:
-        total_amount = sum(item.qty * item.unit_price for item in order.items)
+        total_amount = _billable_total(order)
         paid_amount = sum(payment.amount for payment in order.payments)
         remaining_amount = total_amount - paid_amount
 
@@ -76,7 +83,7 @@ def get_paid_orders(user: cashier_user, db: db_dep):
     result: list[CashierUnpaidOrderResponse] = []
 
     for order in orders:
-        total_amount = sum(item.qty * item.unit_price for item in order.items)
+        total_amount = _billable_total(order)
         paid_amount = sum(payment.amount for payment in order.payments)
         remaining_amount = total_amount - paid_amount
 
@@ -135,7 +142,7 @@ def get_order_summary(order_id: int, user: cashier_user, db: db_dep):
             )
         )
 
-    total_amount = sum(item.qty * item.unit_price for item in order.items)
+    total_amount = _billable_total(order)
     paid_amount = sum(payment.amount for payment in order.payments)
     remaining_amount = total_amount - paid_amount
 
@@ -171,6 +178,8 @@ def create_payment(order_id: int, data: CreatePaymentRequest, user: cashier_user
             selectinload(Order.items),
             selectinload(Order.payments),
         )
+        # Bloklaymiz: ikki kassir bir vaqtda to'lov kiritib, ortiqcha to'lay olmaydi
+        .with_for_update(of=Order)
     )
     order = db.scalar(stmt)
 
@@ -183,7 +192,7 @@ def create_payment(order_id: int, data: CreatePaymentRequest, user: cashier_user
             detail="Faqat submitted orderga payment qilish mumkin",
         )
 
-    total_amount = sum(item.qty * item.unit_price for item in order.items)
+    total_amount = _billable_total(order)
     paid_amount = sum(payment.amount for payment in order.payments)
     remaining_amount = total_amount - paid_amount
 
@@ -223,6 +232,7 @@ def close_order(order_id: int, user: cashier_user, db: db_dep):
             selectinload(Order.payments),
             selectinload(Order.table),
         )
+        .with_for_update(of=Order)
     )
     order = db.scalar(stmt)
 
@@ -235,7 +245,13 @@ def close_order(order_id: int, user: cashier_user, db: db_dep):
             detail="Faqat submitted orderni close qilish mumkin",
         )
 
-    total_amount = sum(item.qty * item.unit_price for item in order.items)
+    if any(item.status == "new" for item in order.items):
+        raise HTTPException(
+            status_code=400,
+            detail="Buyurtmada oshxonaga yuborilmagan itemlar bor. Avval ofitsiant ularni yuborsin yoki o'chirsin",
+        )
+
+    total_amount = _billable_total(order)
     paid_amount = sum(payment.amount for payment in order.payments)
     remaining_amount = total_amount - paid_amount
 

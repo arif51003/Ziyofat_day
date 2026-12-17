@@ -186,6 +186,7 @@ Yaratiladigan demo ma'lumotlar:
 
 | Model | Miqdor | Izoh |
 |---|---|---|
+| Restoran | 1 ta | `Ziyofat (demo)`, kirish kodi: **`ziyofat`**, obuna faol (1 yil) |
 | Foydalanuvchilar | 8 ta | 1 admin, 3 waiter, 2 kitchen, 2 cashier. Parol: `<username>123` (masalan `admin` / `admin123`) |
 | Stollar | 10 ta | turli sig'imda, 2 tasi band, 1 tasi rezerv holatida |
 | Menyu kategoriyalari | 6 ta | Salatlar, Sho'rvalar, Issiq taomlar, Fast-food, Ichimliklar, Shirinliklar |
@@ -197,29 +198,15 @@ Yaratiladigan demo ma'lumotlar:
 
 ## Birinchi admin yaratish
 
-Seed skripti ishlatilganda `admin` foydalanuvchisi avtomatik yaratiladi. Agar seed skriptisiz, bo'sh bazada faqat admin kerak bo'lsa, quyidagicha to'g'ridan-to'g'ri Python orqali yaratish mumkin (`/auth/user-create` endpointi faqat mavjud admin tokeni bilan ishlaydi):
+- **Demo:** seed skriptidan keyin login sahifasida restoran kodi `ziyofat`, login `admin`, parol `admin123`.
+- **Yangi restoran:** login sahifasidagi "Ro'yxatdan o'ting" havolasi (`/auth/register-restaurant`) restoran va uning birinchi admin hisobini yaratadi (14 kunlik trial).
+- **Platforma egasi** (barcha restoranlar va obunalarni boshqaradi, restoran kodisiz kiradi):
 
 ```bash
-uv run python -c "
-from app.database import SessionLocal
-from app.models import User
-from app.utils import hash_password
-
-db = SessionLocal()
-admin = User(
-    username='admin',
-    password_hash=hash_password('kuchli-parol'),
-    role='admin',
-    is_admin=True,
-)
-db.add(admin)
-db.commit()
-db.close()
-print('Admin yaratildi:', admin.username)
-"
+uv run python scripts/create_platform_owner.py <username> <parol>
 ```
 
-Shundan so'ng `admin` bilan `/admin` panelidan yoki `/auth/login/` orqali kirib, boshqa xodimlarni (`waiter`, `kitchen`, `cashier`) yarata olasiz.
+Restoran admini xodimlarni (`waiter`, `kitchen`, `cashier`) `/admin` panelidan yoki `/auth/user-create` orqali yaratadi. Admin panelga kirishda login maydoniga `restoran-kodi/username` yoziladi (masalan `ziyofat/admin`); SPA orqali kirgan admin `/admin` ga qayta login qilmasdan o'tadi.
 
 ## API endpointlar
 
@@ -230,7 +217,8 @@ Barcha endpointlar `/docs` (Swagger UI) orqali interaktiv ko'rinadi. Qisqacha xa
 |---|---|---|---|
 | POST | `/auth/login/` | Login, JWT token olish | Ochiq |
 | POST | `/auth/refresh/` | Access tokenni yangilash | Refresh token |
-| POST | `/auth/logout` | Chiqish (token qora ro'yxatga) | Login qilingan |
+| POST | `/auth/register-restaurant` | Yangi restoran + birinchi admin (trial) | Ochiq |
+| POST | `/auth/logout` | Chiqish: access va (body'da berilsa) refresh token bekor qilinadi | Login qilingan |
 | POST | `/auth/user-create` | Yangi xodim yaratish | Faqat Admin |
 
 ### User — `/user`
@@ -246,13 +234,14 @@ Barcha endpointlar `/docs` (Swagger UI) orqali interaktiv ko'rinadi. Qisqacha xa
 | GET | `/waiter/tables/free` | Bo'sh stollar ro'yxati |
 | POST | `/waiter/orders/open` | Stol uchun yangi buyurtma ochish |
 | GET | `/waiter/orders/my-active` | O'zining aktiv buyurtmalari |
+| GET | `/waiter/orders/search?q=` | Buyurtmalarni ID, stol raqami yoki taom nomi bo'yicha qidirish |
 | GET | `/waiter/orders/{id}` | Buyurtma tafsiloti |
 | POST | `/waiter/orders/{id}/items` | Buyurtmaga item qo'shish |
 | PATCH | `/waiter/orders/{id}/items/{item_id}` | Item miqdori/izohini o'zgartirish |
 | DELETE | `/waiter/orders/{id}/items/{item_id}` | Itemni o'chirish |
 | POST | `/waiter/orders/{id}/submit` | Buyurtmani oshxonaga yuborish (ombordan ayiriladi) |
 | POST | `/waiter/orders/{id}/items/{item_id}/serve` | Tayyor taomni mijozga berilgan deb belgilash |
-| GET | `/waiter/orders/search?q=` | Buyurtmalarni qidirish |
+| POST | `/waiter/orders/{id}/cancel` | Hali yuborilmagan (open) buyurtmani bekor qilish, stolni bo'shatish |
 
 ### Kitchen — `/kitchen`
 | Metod | Yo'l | Tavsif |
@@ -297,6 +286,13 @@ Stol bo'sh ──▶ Ofitsiant stol ochadi (open) ──▶ Itemlar qo'shiladi (
 ```
 
 Bitta buyurtmaga bir nechta marta item qo'shish mumkin — har safar `submit` chaqirilganda faqat `new` holatdagi itemlar oshxonaga yuboriladi, avval yuborilganlari qayta yuborilmaydi.
+
+Qo'shimcha qoidalar:
+
+- **Ichimliklar** va **Shirinliklar** stansiyasidagi taomlar oshxonadan o'tmaydi: `submit` paytida ular darhol `ready` bo'ladi va ofitsiant ularni to'g'ridan-to'g'ri mijozga beradi (`app/constants.py` → `NON_KITCHEN_STATIONS`).
+- Kassa faqat oshxonaga **yuborilgan** itemlar uchun hisob qiladi. Buyurtmada yuborilmagan (`new`) item bo'lsa, uni yopib bo'lmaydi.
+- Oshxonaga hech narsa yuborilmagan (`open`) buyurtmani ofitsiant bekor qila oladi (`cancelled`), stol bo'shaydi.
+- Stol ochish, ombordan ayirish va to'lov qatorlari bloklanadi (`SELECT ... FOR UPDATE`), shuning uchun parallel so'rovlar ombordan ortiqcha ayira olmaydi, ortiqcha to'lov ham o'tmaydi.
 
 ## Loyiha tuzilishi
 
@@ -344,9 +340,10 @@ uv run uvicorn app.main:app --reload
 
 ## Xavfsizlik eslatmalari
 
-- Production muhitida `CORSMiddleware`dagi `allow_origins=["*"]` qiymatini haqiqiy frontend domeningizga almashtiring.
 - `SECRET_KEY` va `.env` fayli hech qachon versiya nazoratiga qo'shilmasligi kerak.
-- Admin panel cookie orqali ishlaydi va `secure=True` bilan sozlangan — shuning uchun production'da albatta **HTTPS** ishlatilishi shart, aks holda cookie brauzerga saqlanmaydi.
+- Admin panel cookie orqali ishlaydi; so'rov HTTPS orqali kelsa cookie `Secure` bo'ladi. Production'da albatta **HTTPS** ishlating (reverse proxy ortida bo'lsa uvicorn'ni `--proxy-headers` bilan ishga tushiring).
+- Login xatosida foydalanuvchi bor-yo'qligi oshkor qilinmaydi; logout qilingan tokenlar (SHA-256 xeshi) qora ro'yxatda saqlanadi.
+- Frontend serverdan kelgan har qanday matnni `escapeHtml` orqali chiqaradi (XSS himoyasi).
 - Har bir yangi xodim faqat admin tomonidan, admin JWT tokeni bilan yaratiladi (`/auth/user-create`).
 
 ---

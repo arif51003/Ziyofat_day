@@ -1,5 +1,7 @@
+import hashlib
 from datetime import datetime, timezone, timedelta
 from fastapi import HTTPException
+from sqlalchemy import select
 from passlib.context import CryptContext
 from jose import jwt, JWTError
 from app.config import settings
@@ -84,3 +86,27 @@ def has_active_subscription(restaurant) -> bool:
         return restaurant.subscription_ends_at is None or restaurant.subscription_ends_at > now
 
     return False
+
+
+def token_fingerprint(token: str) -> str:
+    """Blacklist rows store a SHA-256 of the token: fixed length (fits the
+    String(200) column whatever the JWT size) and no live tokens at rest."""
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def is_token_blacklisted(session, token: str) -> bool:
+    from app.models import TokenBlacklist
+
+    return (
+        session.scalar(
+            select(TokenBlacklist).where(TokenBlacklist.token == token_fingerprint(token))
+        )
+        is not None
+    )
+
+
+def blacklist_token(session, token: str) -> None:
+    from app.models import TokenBlacklist
+
+    if not is_token_blacklisted(session, token):
+        session.add(TokenBlacklist(token=token_fingerprint(token)))

@@ -1,6 +1,29 @@
 import { store, showToast, API_BASE } from './store.js';
 
-export async function apiCall(endpoint, method = 'GET', body = null) {
+// Bir vaqtda kelgan bir nechta 401 uchun bitta refresh so'rovi
+let refreshPromise = null;
+
+async function tryRefresh() {
+    if (!store.refreshToken) return false;
+    if (!refreshPromise) {
+        refreshPromise = fetch(`${API_BASE}/auth/refresh/`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ refresh_token: store.refreshToken }),
+        })
+            .then(async (r) => {
+                if (!r.ok) return false;
+                const data = await r.json();
+                store.setAccessToken(data.access_token);
+                return true;
+            })
+            .catch(() => false)
+            .finally(() => { refreshPromise = null; });
+    }
+    return refreshPromise;
+}
+
+export async function apiCall(endpoint, method = 'GET', body = null, _retried = false) {
     const headers = {
         'Content-Type': 'application/json',
     };
@@ -27,11 +50,7 @@ export async function apiCall(endpoint, method = 'GET', body = null) {
     }
 
     try {
-        console.log(`API Call: ${method} ${endpoint}`);
-        
         const response = await fetch(`${API_BASE}${endpoint}`, config);
-        console.log(`API Response: ${response.status} ${endpoint}`);
-        
         let data;
         const contentType = response.headers.get('content-type');
         if (contentType && contentType.includes('application/json')) {
@@ -43,8 +62,14 @@ export async function apiCall(endpoint, method = 'GET', body = null) {
 
         if (!response.ok) {
             // Handle token expiration / 401
-            if (response.status === 401) {
-                store.logout();
+            // Login/register so'rovidagi 401 - bu shunchaki noto'g'ri parol
+            const isAuthEndpoint = endpoint.startsWith('/auth/login') || endpoint.startsWith('/auth/register');
+            if (response.status === 401 && !isAuthEndpoint) {
+                // Access token muddati o'tgan bo'lsa - refresh token bilan yangilab, qayta urinamiz
+                if (!_retried && await tryRefresh()) {
+                    return apiCall(endpoint, method, body, true);
+                }
+                store.logout(false);
                 window.dispatchEvent(new CustomEvent('navTo', { detail: '/login' }));
                 throw new Error("Sessiya muddati tugadi. Iltimos qayta kiring.");
             }

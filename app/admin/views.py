@@ -1,15 +1,13 @@
-import os
-import uuid
 from typing import Any, Dict
+from fastapi import HTTPException
+from sqlalchemy import inspect as sa_inspect
 from starlette.requests import Request
 from starlette_admin.contrib.sqla import ModelView
 from starlette.datastructures import UploadFile
+from starlette_admin.exceptions import FormValidationError
 from starlette_admin.fields import FileField, EnumField
+from app.media import save_image
 from app.utils import hash_password
-from app.models import Media
-
-
-UPLOAD_DIR = "media_uploads"
 
 
 def looks_hashed(p: str):
@@ -61,7 +59,15 @@ class UserAdminView(TenantScopedView):
         "first_name",
         "last_name",
         "password_hash",
-        "role",
+        EnumField(
+            "role",
+            choices=[
+                ("waiter", "Ofitsiant"),
+                ("kitchen", "Oshxona"),
+                ("cashier", "Kassir"),
+                ("admin", "Admin"),
+            ],
+        ),
         FileField("img_file", label="Avatar"),
         "created_at",
         "updated_at",
@@ -90,30 +96,12 @@ class UserAdminView(TenantScopedView):
         self, request: Request, data: Dict[str, Any], obj: Any
     ) -> None:
         pwd = data.get("password_hash")
-        if pwd and not looks_hashed(pwd):
-            obj.password_hash = hash_password(pwd)  # ASOSIY FIX
+        if not pwd:
+            raise FormValidationError({"password_hash": "Parol kiritilishi shart"})
+        if not looks_hashed(pwd):
+            obj.password_hash = hash_password(pwd)
 
-        session = request.state.session
-
-        up: UploadFile | None = extract_upload(data.get("img_file"))
-        if up:
-            os.makedirs(UPLOAD_DIR, exist_ok=True)
-
-            filename = f"{uuid.uuid4().hex}{_safe_ext(up.filename)}"
-            path = os.path.join(UPLOAD_DIR, filename)
-
-            content = await up.read()
-            with open(path, "wb") as f:
-                f.write(content)
-
-            # BU URL app.mount(...) ga mos bo‘lishi shart
-            url = f"/{UPLOAD_DIR}/{filename}"
-
-            media = Media(url=url)
-            session.add(media)
-            session.flush([media])  # media.id olish uchun
-
-            obj.avatar_id = media.id
+        await _attach_image(request, data, obj, "avatar_id")
 
         data.pop("img_file", None)
         await super().before_create(request, data, obj)
@@ -121,33 +109,16 @@ class UserAdminView(TenantScopedView):
     async def before_edit(
         self, request: Request, data: Dict[str, Any], obj: Any
     ) -> None:
-        if "password_hash" in data:
-            pwd = data.get("password_hash")
-            if not pwd:
-                return  # bo‘sh bo‘lsa o‘zgartirmaydi
-            if not looks_hashed(pwd):
-                obj.password_hash = hash_password(pwd)
+        pwd = data.get("password_hash")
+        if not pwd:
+            # Bo'sh qoldirilsa eski parol saqlanadi (forma uni "" bilan almashtirib qo'ygan)
+            old = sa_inspect(obj).attrs.password_hash.history.deleted
+            if old:
+                obj.password_hash = old[0]
+        elif not looks_hashed(pwd):
+            obj.password_hash = hash_password(pwd)
 
-        session = request.state.session
-
-        up: UploadFile | None = extract_upload(data.get("img_file"))
-        if up:
-            os.makedirs(UPLOAD_DIR, exist_ok=True)
-
-            filename = f"{uuid.uuid4().hex}{_safe_ext(up.filename)}"
-            path = os.path.join(UPLOAD_DIR, filename)
-
-            content = await up.read()
-            with open(path, "wb") as f:
-                f.write(content)
-
-            url = f"/{UPLOAD_DIR}/{filename}"
-
-            media = Media(url=url)
-            session.add(media)
-            session.flush([media])
-
-            obj.avatar_id = media.id
+        await _attach_image(request, data, obj, "avatar_id")
 
         data.pop("img_file", None)
 
@@ -164,16 +135,23 @@ def extract_upload(v) -> UploadFile | None:
     return None
 
 
+async def _attach_image(request: Request, data: Dict[str, Any], obj: Any, attr: str) -> None:
+    """Save the uploaded "img_file" (if any) and point obj.<attr> at it."""
+    up = extract_upload(data.get("img_file"))
+    if up and up.filename:
+        try:
+            media = save_image(request.state.session, up.filename, await up.read())
+        except HTTPException as e:
+            raise FormValidationError({"img_file": e.detail})
+        setattr(obj, attr, media.id)
+
+
 class MenuCategoryView(TenantScopedView):
     fields = ["id", "name", "sort_order", "created_at", "updated_at"]
     exclude_fields_from_create = ["id", "created_at", "updated_at"]
     exclude_fields_from_edit = ["id", "created_at", "updated_at"]
     exclude_fields_from_detail = ["id", "sort_order", "created_at", "updated_at"]
 
-
-def _safe_ext(filename: str) -> str:
-    _, ext = os.path.splitext(filename or "")
-    return ext.lower()[:10] if ext else ""
 
 
 class MenuItemView(TenantScopedView):
@@ -205,33 +183,13 @@ class MenuItemView(TenantScopedView):
     async def before_create(
         self, request: Request, data: Dict[str, Any], obj: Any
     ) -> None:
-        session = request.state.session
-
         # category -> category_id
         cat = data.get("category")
         if cat is not None:
             obj.category_id = cat.id if hasattr(cat, "id") else int(cat)
 
         # file upload
-        up: UploadFile | None = extract_upload(data.get("img_file"))
-        if up:
-            os.makedirs(UPLOAD_DIR, exist_ok=True)
-
-            filename = f"{uuid.uuid4().hex}{_safe_ext(up.filename)}"
-            path = os.path.join(UPLOAD_DIR, filename)
-
-            content = await up.read()
-            with open(path, "wb") as f:
-                f.write(content)
-
-            # BU URL app.mount(...) ga mos bo‘lishi shart
-            url = f"/{UPLOAD_DIR}/{filename}"
-
-            media = Media(url=url)
-            session.add(media)
-            session.flush([media])  # media.id olish uchun
-
-            obj.img_id = media.id
+        await _attach_image(request, data, obj, "img_id")
 
         data.pop("img_file", None)
         await super().before_create(request, data, obj)
@@ -239,8 +197,6 @@ class MenuItemView(TenantScopedView):
     async def before_edit(
         self, request: Request, data: Dict[str, Any], obj: Any
     ) -> None:
-        session = request.state.session
-
         # category -> category_id (agar editda category o'zgartirilsa)
         if "category" in data:
             cat = data.get("category")
@@ -248,24 +204,7 @@ class MenuItemView(TenantScopedView):
                 obj.category_id = cat.id if hasattr(cat, "id") else int(cat)
 
         # file upload (agar yangi rasm yuklansa)
-        up: UploadFile | None = extract_upload(data.get("img_file"))
-        if up:
-            os.makedirs(UPLOAD_DIR, exist_ok=True)
-
-            filename = f"{uuid.uuid4().hex}{_safe_ext(up.filename)}"
-            path = os.path.join(UPLOAD_DIR, filename)
-
-            content = await up.read()
-            with open(path, "wb") as f:
-                f.write(content)
-
-            url = f"/{UPLOAD_DIR}/{filename}"
-
-            media = Media(url=url)
-            session.add(media)
-            session.flush([media])
-
-            obj.img_id = media.id
+        await _attach_image(request, data, obj, "img_id")
 
         data.pop("img_file", None)
 

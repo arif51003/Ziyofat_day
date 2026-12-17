@@ -19,6 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from app.database import SessionLocal
 from app.models import (
+    Restaurant,
     User,
     DiningTable,
     MenuCategory,
@@ -33,7 +34,9 @@ from app.models import (
     AuditLog,
 )
 from app.utils import hash_password
-from sqlalchemy import text
+from sqlalchemy import event, text
+
+DEMO_RESTAURANT_CODE = "ziyofat"
 
 TABLES_TO_TRUNCATE = [
     "audit_log",
@@ -51,6 +54,7 @@ TABLES_TO_TRUNCATE = [
     "media",
     "token_blacklist",
     "users",
+    "restaurants",
 ]
 
 
@@ -58,6 +62,29 @@ def wipe_tables(db):
     table_list = ", ".join(TABLES_TO_TRUNCATE)
     db.execute(text(f"TRUNCATE TABLE {table_list} RESTART IDENTITY CASCADE"))
     db.commit()
+
+
+def seed_restaurant(db) -> Restaurant:
+    restaurant = Restaurant(
+        name="Ziyofat (demo)",
+        code=DEMO_RESTAURANT_CODE,
+        phone="+998901234567",
+        subscription_status="active",
+        subscription_ends_at=datetime.now() + timedelta(days=365),
+        is_active=True,
+    )
+    db.add(restaurant)
+    db.flush()
+
+    # Demo ma'lumotlarning hammasi shu restoranga tegishli: restaurant_id
+    # ustuni bor har bir yangi obyektga avtomatik qo'yamiz.
+    @event.listens_for(db, "before_flush")
+    def _assign_restaurant(session, _ctx, _instances):
+        for obj in session.new:
+            if hasattr(obj, "restaurant_id") and getattr(obj, "restaurant_id") is None:
+                obj.restaurant_id = restaurant.id
+
+    return restaurant
 
 
 def seed_users(db) -> dict[str, User]:
@@ -489,6 +516,7 @@ def main():
     try:
         wipe_tables(db)
 
+        restaurant = seed_restaurant(db)
         users = seed_users(db)
         tables = seed_tables(db)
         categories = seed_categories(db)
@@ -499,6 +527,7 @@ def main():
 
         db.commit()
         print("Demo ma'lumotlar muvaffaqiyatli joylandi.")
+        print(f"  Restoran: {restaurant.name} (kirish kodi: {restaurant.code})")
         print(f"  Foydalanuvchilar: {len(users)} (parol: <username>123, masalan admin123)")
         print(f"  Stollar: {len(tables)}")
         print(f"  Kategoriyalar: {len(categories)}")

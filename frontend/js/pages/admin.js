@@ -1,5 +1,5 @@
 import { apiCall, showToast } from '../api.js';
-import { store, API_BASE } from '../store.js';
+import { store, API_BASE, escapeHtml as esc } from '../store.js';
 
 export default async function renderAdmin() {
     const container = document.createElement('div');
@@ -12,7 +12,7 @@ export default async function renderAdmin() {
         <header style="display: flex; justify-content: space-between; align-items: center; padding: 16px 24px; border-bottom: 1px solid var(--c-border); background: var(--bg-secondary);">
             <div>
                 <h1 style="margin: 0; font-size: 1.2rem;">Admin Paneli</h1>
-                <p style="margin: 4px 0 0; color: var(--text-muted); font-size: 0.9rem;">${store.user?.username || 'Admin'}</p>
+                <p style="margin: 4px 0 0; color: var(--text-muted); font-size: 0.9rem;">${esc(store.user?.username) || 'Admin'}</p>
             </div>
             <div style="display: flex; gap: 12px; align-items: center;">
                 <a href="${API_BASE}/admin/" style="padding: 8px 16px; background: var(--bg-primary); border: 1px solid var(--c-border); border-radius: 4px; color: var(--text-primary); text-decoration: none;">
@@ -90,7 +90,7 @@ export default async function renderAdmin() {
 
         const rowsHTML = [...report.buckets].reverse().map(b => `
             <div class="cashier-row">
-                <div>${b.period}</div>
+                <div>${esc(b.period)}</div>
                 <div>${b.orders_count}</div>
                 <div style="font-family: monospace; color: var(--c-success);">${money(b.revenue)}</div>
                 <div style="font-family: monospace; color: var(--c-warning);">${money(b.cost)}</div>

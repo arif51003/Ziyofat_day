@@ -5,8 +5,8 @@ from sqlalchemy.orm import joinedload
 from fastapi import HTTPException, Depends, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from app.database import db_dep
-from app.models import User, TokenBlacklist
-from app.utils import decode_jwt_token, has_active_subscription
+from app.models import User
+from app.utils import decode_jwt_token, has_active_subscription, is_token_blacklisted
 
 
 jwt_security = HTTPBearer(auto_error=False)
@@ -19,11 +19,11 @@ def get_current_user_jwt(
         raise HTTPException(status_code=401, detail="Invalid credentials")
 
     token = credentials.credentials
-    stmt = select(TokenBlacklist).where(TokenBlacklist.token == token)
-    if session.execute(stmt).scalar():
+    decoded = decode_jwt_token(token, expected_type="access")
+
+    if is_token_blacklisted(session, token):
         raise HTTPException(status_code=401, detail="Token in blacklist")
 
-    decoded = decode_jwt_token(credentials.credentials, expected_type="access")
     user_id = decoded["sub"]
     exp = datetime.fromtimestamp(decoded["exp"], tz=timezone.utc)
 
@@ -38,7 +38,7 @@ def get_current_user_jwt(
     user = session.execute(stmt).scalars().first()
 
     if not user or user.is_deleted:
-        raise HTTPException(status_code=404, detail="User not found")
+        raise HTTPException(status_code=401, detail="User not found")
 
     if not user.is_active:
         raise HTTPException(status_code=403, detail="Foydalanuvchi faol emas")

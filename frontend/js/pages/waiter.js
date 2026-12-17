@@ -1,5 +1,5 @@
 import { apiCall, showToast } from '../api.js';
-import { store } from '../store.js';
+import { store, escapeHtml as esc } from '../store.js';
 
 export default async function renderWaiter() {
     const container = document.createElement('div');
@@ -15,7 +15,7 @@ export default async function renderWaiter() {
         <header style="display: flex; justify-content: space-between; align-items: center; padding: 16px 24px; border-bottom: 1px solid var(--c-border); background: var(--bg-secondary);">
             <div>
                 <h1 style="margin: 0; font-size: 1.2rem;">Ofitsiant</h1>
-                <p style="margin: 4px 0 0; color: var(--text-muted); font-size: 0.9rem;">${store.user?.username || 'User'}</p>
+                <p style="margin: 4px 0 0; color: var(--text-muted); font-size: 0.9rem;">${esc(store.user?.username) || 'User'}</p>
             </div>
             <button id="logout-btn-top" style="padding: 8px 16px; background: var(--c-danger-alpha); color: var(--c-danger); border: none; border-radius: 4px; cursor: pointer;">
                 <i class="ri-logout-box-r-line"></i> Chiqish
@@ -94,8 +94,8 @@ export default async function renderWaiter() {
             }
             
             grid.innerHTML = tables.map(t => `
-                <div class="table-card free" data-table-id="${t.id}" data-table-no="${t.table_no}" style="cursor: pointer;">
-                    <div class="table-no">${t.table_no}</div>
+                <div class="table-card free" data-table-id="${t.id}" data-table-no="${esc(t.table_no)}" style="cursor: pointer;">
+                    <div class="table-no">${esc(t.table_no)}</div>
                     <div class="table-cap"><i class="ri-group-line"></i> ${t.capacity}</div>
                 </div>
             `).join('');
@@ -141,7 +141,7 @@ export default async function renderWaiter() {
                 ${allOrders.map(o => `
                     <div class="order-card" data-order-id="${o.id}" style="padding: 12px; background: var(--bg-secondary); border-radius: var(--border-radius-md); cursor: pointer; border-left: 4px solid ${o.status === 'open' ? 'var(--c-warning)' : 'var(--c-primary)'}; transition: all 0.2s;">
                         <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
-                            <span style="font-weight: 600; color: var(--c-primary);">Stol ${o.table_no}</span>
+                            <span style="font-weight: 600; color: var(--c-primary);">Stol ${esc(o.table_no)}</span>
                             <span style="font-size: 0.75rem; color: var(--text-muted);">#${o.id}</span>
                         </div>
                         <div style="font-size: 0.9rem; color: var(--text-muted);">
@@ -252,16 +252,16 @@ export default async function renderWaiter() {
         // Menu with search
         html += menuData.map(cat => `
             <div style="margin-bottom: 20px;">
-                <h4 style="margin: 8px 0; color: var(--c-primary);">${cat.name}</h4>
+                <h4 style="margin: 8px 0; color: var(--c-primary);">${esc(cat.name)}</h4>
                 <div style="display: grid; grid-template-columns: 1fr; gap: 8px;">
                     ${(cat.items || []).map(item => `
                         <div class="menu-item-card" 
                              style="padding: 12px; background: var(--bg-secondary); border-radius: 4px; cursor: pointer; transition: all 0.2s; border: 2px solid transparent;" 
                              data-item-id="${item.id}" 
-                             data-item-name="${item.name.replace(/"/g, '&quot;')}" 
+                             data-item-name="${esc(item.name)}" 
                              data-item-price="${item.base_price}" 
-                             data-item-variants='${JSON.stringify(item.variants || [])}'>
-                            <div style="font-weight: 500; font-size: 0.9rem;">${item.name}</div>
+                             data-item-variants='${esc(JSON.stringify(item.variants || []))}'>
+                            <div style="font-weight: 500; font-size: 0.9rem;">${esc(item.name)}</div>
                             <div style="font-size: 0.8rem; color: var(--text-muted);">${item.base_price} so'm</div>
                         </div>
                     `).join('')}
@@ -313,13 +313,7 @@ export default async function renderWaiter() {
         // Cancel order (only for open orders)
         const cancelBtn = content.querySelector('#cancel-order-btn');
         if (cancelBtn) {
-            cancelBtn.addEventListener('click', async () => {
-                if (confirm('Buyurtmani bekor qilish rostmi?')) {
-                    await loadOrders();
-                    container.querySelector('#order-header').textContent = 'Buyurtma tanlang';
-                    container.querySelector('#order-content').innerHTML = '<div style="text-align: center; padding: 40px; color: var(--text-muted);"><p>Buyurtma tanlang yoki yangi buyurtma oching</p></div>';
-                }
-            });
+            cancelBtn.addEventListener('click', cancelCurrentOrder);
         }
 
         // Submit order (only for open orders)
@@ -375,7 +369,7 @@ export default async function renderWaiter() {
                         <label class="input-label">Variant:</label>
                         <select id="modal-variant-select" class="input-field">
                             <option value="">Variant tanlanmagan</option>
-                            ${variants.map(v => `<option value="${v.id}">${v.name} (+${v.price_delta} so'm)</option>`).join('')}
+                            ${variants.map(v => `<option value="${v.id}">${esc(v.name)} (+${v.price_delta} so'm)</option>`).join('')}
                         </select>
                     </div>
                 `;
@@ -416,7 +410,7 @@ export default async function renderWaiter() {
             itemsList.innerHTML = order.items.map(item => `
                 <div style="background: var(--bg-secondary); padding: 12px; margin-bottom: 8px; border-radius: var(--border-radius-sm);">
                     <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
-                        <div style="font-weight: 500; font-size: 0.9rem;">${item.menu_item_name}${item.variant_name ? ` (${item.variant_name})` : ''}</div>
+                        <div style="font-weight: 500; font-size: 0.9rem;">${esc(item.menu_item_name)}${esc(item.variant_name) ? ` (${esc(item.variant_name)})` : ''}</div>
                         ${!isOpenOrder && statusLabels[item.status] ? `<span style="font-size: 0.75rem; color: ${statusLabels[item.status].color};">${statusLabels[item.status].text}</span>` : ''}
                     </div>
                     <div style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 8px;">${item.qty}x ${item.unit_price} so'm = ${item.subtotal} so'm</div>
@@ -528,17 +522,27 @@ export default async function renderWaiter() {
                 });
                 
                 const cancelB = actionBtns.querySelector('#cancel-order-btn');
-                if (cancelB) cancelB.addEventListener('click', async () => {
-                    if (confirm('Buyurtmani bekor qilish rostmi?')) {
-                        await loadOrders();
-                        container.querySelector('#order-header').textContent = 'Buyurtma tanlang';
-                        container.querySelector('#order-content').innerHTML = '<div style="text-align: center; padding: 40px; color: var(--text-muted);"><p>Buyurtma tanlang yoki yangi buyurtma oching</p></div>';
-                    }
-                });
+                if (cancelB) cancelB.addEventListener('click', cancelCurrentOrder);
             }
         } catch (err) {
             console.error('❌ Order load error:', err);
             showToast('Order yuklanishida xatolik: ' + err.message, 'error');
+        }
+    }
+
+    // Cancel an open (not yet submitted) order and free its table
+    async function cancelCurrentOrder() {
+        if (!currentOrder || !confirm('Buyurtmani bekor qilish rostmi? Stol bo\'shatiladi.')) return;
+        try {
+            await apiCall(`/waiter/orders/${currentOrder.id}/cancel`, 'POST');
+            showToast('Buyurtma bekor qilindi', 'success');
+            currentOrder = null;
+            container.querySelector('#order-header').textContent = 'Buyurtma tanlang';
+            container.querySelector('#order-content').innerHTML = '<div style="text-align: center; padding: 40px; color: var(--text-muted);"><p>Buyurtma tanlang yoki yangi buyurtma oching</p></div>';
+            await loadOrders();
+            await loadTables();
+        } catch (err) {
+            // apiCall allaqachon xato toast'ini ko'rsatgan
         }
     }
 

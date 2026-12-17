@@ -1,4 +1,4 @@
-import { store, API_BASE } from './store.js';
+import { store, API_BASE, escapeHtml } from './store.js';
 import { apiCall } from './api.js';
 
 // ---- Router ----
@@ -37,7 +37,7 @@ async function navigateTo(path) {
         console.log(`✅ Page loaded: ${path}`);
     } catch (e) {
         console.error('❌ Navigation error:', e);
-        appRoot.innerHTML = '<h2 style="color:var(--c-danger);padding:24px;">Xatolik yuz berdi sahifani yuklashda: ' + e.message + '</h2>';
+        appRoot.innerHTML = '<h2 style="color:var(--c-danger);padding:24px;">Xatolik yuz berdi sahifani yuklashda: ' + escapeHtml(e.message) + '</h2>';
     }
 }
 
@@ -136,7 +136,7 @@ async function renderDashboard() {
                 container.innerHTML = `
                     <div style="padding: 40px; text-align: center;">
                         <h2>Noma'lum rol</h2>
-                        <p style="color: var(--text-muted);">Rolingiz tanilmadi: ${userRole}</p>
+                        <p style="color: var(--text-muted);">Rolingiz tanilmadi: ${escapeHtml(userRole)}</p>
                         <button onclick="window.location.href='/login'" style="margin-top: 20px; padding: 10px 20px; background: var(--c-primary); color: white; border: none; border-radius: 4px; cursor: pointer;">
                             Qayta Login
                         </button>
@@ -148,7 +148,7 @@ async function renderDashboard() {
         container.innerHTML = `
             <div style="padding: 40px; color: var(--c-danger); text-align: center;">
                 <h2>Xatolik!</h2>
-                <p>${error.message}</p>
+                <p>${escapeHtml(error.message)}</p>
                 <p style="font-size: 0.9rem; margin-top: 12px; color: var(--text-muted);">F12 dan console'ni ochilib error'ni ko'ring</p>
                 <button onclick="location.reload()" style="margin-top: 20px; padding: 10px 20px; background: var(--c-primary); color: white; border: none; border-radius: 4px; cursor: pointer;">
                     Qayta yuklash

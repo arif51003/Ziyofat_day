@@ -4,6 +4,7 @@ from fastapi import APIRouter, HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
+from app.constants import NON_KITCHEN_STATIONS
 from app.dependencies import kitchen_user, db_dep
 from app.models import Order, OrderItem, MenuItem
 from app.schemas.kitchen import (
@@ -25,7 +26,7 @@ def get_kitchen_queue(user: kitchen_user, db: db_dep):
             Order.restaurant_id == user.restaurant_id,
             Order.status == "submitted",
             OrderItem.status.in_(["sent", "preparing", "ready"]),
-            MenuItem.station.notin_(["Ichimliklar", "Shirinliklar"]),
+            MenuItem.station.notin_(NON_KITCHEN_STATIONS),
         )
         .options(
             selectinload(OrderItem.order).selectinload(Order.table),
@@ -98,7 +99,7 @@ def get_kitchen_order(order_id: int, user: kitchen_user, db: db_dep):
             served_at=item.served_at,
         )
         for item in order.items
-        if item.menu_item and item.menu_item.station not in ["Ichimliklar", "Shirinliklar"]
+        if item.menu_item and item.menu_item.station not in NON_KITCHEN_STATIONS
     ]
 
     return KitchenOrderResponse(
@@ -120,6 +121,7 @@ def start_preparing(item_id: int, user: kitchen_user, db: db_dep):
         select(OrderItem)
         .where(OrderItem.id == item_id, OrderItem.restaurant_id == user.restaurant_id)
         .options(selectinload(OrderItem.order))
+        .with_for_update(of=OrderItem)
     )
     item = db.scalar(stmt)
 
@@ -156,9 +158,8 @@ def mark_item_ready(item_id: int, user: kitchen_user, db: db_dep):
     stmt = (
         select(OrderItem)
         .where(OrderItem.id == item_id, OrderItem.restaurant_id == user.restaurant_id)
-        .options(
-            selectinload(OrderItem.order).selectinload(Order.items)
-        )
+        .options(selectinload(OrderItem.order))
+        .with_for_update(of=OrderItem)
     )
     item = db.scalar(stmt)
 

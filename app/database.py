@@ -26,8 +26,8 @@ class Base(DeclarativeBase):
 
 
 def get_db():
+    session = SessionLocal()
     try:
-        session = SessionLocal()
         yield session
     finally:
         session.close()

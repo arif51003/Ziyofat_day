@@ -1,8 +1,9 @@
+import os
 from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.staticfiles import StaticFiles
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, JSONResponse
 
 from app.routers import (
     login_router,
@@ -15,6 +16,7 @@ from app.routers import (
 
 # from app.middleware.dbmiddleware import DBSessionMiddleware
 from app.admin.settings import admin
+from app.config import settings
 
 app = FastAPI(title="ZIYOFAT-DAY")
 
@@ -33,8 +35,10 @@ app.include_router(reports_router)
 admin.mount_to(app=app)
 
 
-# Mount static files
-app.mount("/static", StaticFiles(directory="media_uploads"), name="uploads")
+# Mount uploaded media. The folder is git-ignored, so create it on startup
+# instead of crashing on a fresh checkout.
+os.makedirs(settings.MEDIA_PATH, exist_ok=True)
+app.mount("/static", StaticFiles(directory=settings.MEDIA_PATH), name="uploads")
 
 # Serve frontend assets
 try:
@@ -51,9 +55,9 @@ FRONTEND_DIR = Path("frontend").resolve()
 async def serve_frontend(full_path: str):
     """Serve index.html for SPA routing"""
     # Skip API routes
-    api_prefixes = ["auth", "waiter", "kitchen", "cashier", "user", "admin", "static", "reports"]
-    if any(full_path.startswith(p) for p in api_prefixes):
-        return {"detail": "Not found"}
+    api_prefixes = {"auth", "waiter", "kitchen", "cashier", "user", "admin", "static", "reports"}
+    if full_path.split("/", 1)[0] in api_prefixes:
+        return JSONResponse({"detail": "Not found"}, status_code=404)
 
     # Resolve against FRONTEND_DIR and confirm the result is still inside it,
     # so "../.env" or similar can't escape the frontend directory.

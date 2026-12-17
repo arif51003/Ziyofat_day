@@ -1,22 +1,45 @@
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 
-from fastapi import APIRouter, HTTPException, Depends, Form, Response
+from fastapi import APIRouter, HTTPException, Depends, Form, Request, Response
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+from pydantic import BaseModel
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import joinedload
 
 from app.config import settings
 from app.database import db_dep
 from app.dependencies import admin_user
 from app.schemas import RefreshTokenRequest
-from app.models import Restaurant, User, TokenBlacklist
+from app.models import Restaurant, User
 from app.utils import (
     verify_password,
     generate_jwt_tokens,
     decode_jwt_token,
     hash_password,
     has_active_subscription,
+    is_token_blacklisted,
+    blacklist_token,
 )
+
+MIN_PASSWORD_LENGTH = 6
+INVALID_LOGIN = "Login, parol yoki restoran kodi noto'g'ri"
+
+
+def _normalize_code(code: str | None) -> str:
+    return (code or "").strip().lower()
+
+
+def _validate_credentials_input(username: str, password: str) -> tuple[str, str]:
+    username = (username or "").strip()
+    if not username:
+        raise HTTPException(status_code=400, detail="Username bo'sh bo'lmasligi kerak")
+    if len(password or "") < MIN_PASSWORD_LENGTH:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Parol kamida {MIN_PASSWORD_LENGTH} ta belgidan iborat bo'lishi kerak",
+        )
+    return username, password
 
 
 router = APIRouter(prefix="/auth", tags=["Auth"])
@@ -41,29 +64,34 @@ def _user_out(user: User) -> dict:
 
 @router.post("/login/")
 async def login(
+    request: Request,
     response: Response,
     db: db_dep,
     username: str | None = Form(None),
     password: str | None = Form(None),
     restaurant_code: str | None = Form(None),
 ):
+    username = (username or "").strip()
+    if not username or not password:
+        raise HTTPException(status_code=400, detail="Username va parol kiritilishi shart")
+
     # restaurant_code bo'sh bo'lsa - platforma egasi (restaurant_id NULL) sifatida qidiramiz,
     # bo'lsa - o'sha restoran ichidan username qidiramiz (username restoran ichida unique)
     stmt = select(User).options(joinedload(User.restaurant))
 
-    if restaurant_code:
-        restaurant = db.scalar(select(Restaurant).where(Restaurant.code == restaurant_code))
+    code = _normalize_code(restaurant_code)
+    if code:
+        restaurant = db.scalar(select(Restaurant).where(Restaurant.code == code))
         if not restaurant:
-            raise HTTPException(status_code=404, detail="Restoran topilmadi")
+            raise HTTPException(status_code=401, detail=INVALID_LOGIN)
         stmt = stmt.where(User.username == username, User.restaurant_id == restaurant.id)
     else:
         stmt = stmt.where(User.username == username, User.restaurant_id.is_(None))
 
     user = db.execute(stmt).scalars().first()
-    if not user or user.is_deleted:
-        raise HTTPException(status_code=404, detail="User not found")
-    if not verify_password(password, user.password_hash):
-        raise HTTPException(status_code=401, detail="Invalid credentials")
+    # Bir xil javob: foydalanuvchi bor-yo'qligini oshkor qilmaymiz
+    if not user or user.is_deleted or not verify_password(password, user.password_hash):
+        raise HTTPException(status_code=401, detail=INVALID_LOGIN)
     if not user.is_active:
         raise HTTPException(status_code=403, detail="Foydalanuvchi faol emas")
     if not has_active_subscription(user.restaurant):
@@ -79,7 +107,7 @@ async def login(
             value=access_token,
             httponly=True,
             max_age=settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
-            secure=True,
+            secure=request.url.scheme == "https",
             samesite="lax",
         )
 
@@ -103,9 +131,19 @@ async def register_restaurant(
 ):
     """Ochiq (auth talab qilinmaydigan) ro'yxatdan o'tish: yangi restoran + uning
     birinchi admin hisobini bir vaqtda yaratadi, trial holatida boshlaydi."""
-    restaurant_code = restaurant_code.strip().lower()
+    restaurant_code = _normalize_code(restaurant_code)
+    restaurant_name = restaurant_name.strip()
+    username, password = _validate_credentials_input(username, password)
 
-    if not restaurant_code or not restaurant_code.replace("-", "").isalnum():
+    if not restaurant_name:
+        raise HTTPException(status_code=400, detail="Restoran nomi bo'sh bo'lmasligi kerak")
+
+    if (
+        not restaurant_code
+        or len(restaurant_code) > 30
+        or not restaurant_code.replace("-", "").isascii()
+        or not restaurant_code.replace("-", "").isalnum()
+    ):
         raise HTTPException(
             status_code=400,
             detail="Restoran kodi faqat harf, raqam va '-' belgisidan iborat bo'lishi kerak",
@@ -136,7 +174,12 @@ async def register_restaurant(
         is_admin=True,
     )
     db.add(admin_user_obj)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError:
+        # Ikki so'rov bir vaqtda bir xil kodni olsa
+        db.rollback()
+        raise HTTPException(status_code=400, detail="Bu restoran kodi band")
     db.refresh(admin_user_obj)
     admin_user_obj.restaurant = restaurant
 
@@ -153,11 +196,8 @@ async def register_restaurant(
 async def refresh(db: db_dep, data: RefreshTokenRequest):
     decoded_data = decode_jwt_token(data.refresh_token, expected_type="refresh")
 
-    exp_time = datetime.fromtimestamp(decoded_data["exp"], tz=timezone.utc)
-    if exp_time < datetime.now(timezone.utc):
-        raise HTTPException(
-            status_code=401, detail="Refresh token expired. Please log in."
-        )
+    if is_token_blacklisted(db, data.refresh_token):
+        raise HTTPException(status_code=401, detail="Refresh token bekor qilingan")
 
     user_id = decoded_data["sub"]
 
@@ -179,18 +219,33 @@ async def refresh(db: db_dep, data: RefreshTokenRequest):
 jwt_security = HTTPBearer(auto_error=False)
 
 
+class LogoutRequest(BaseModel):
+    refresh_token: str | None = None
+
+
 @router.post("/logout", status_code=200)
 async def logout(
     session: db_dep,
+    response: Response,
+    data: LogoutRequest | None = None,
     credentials: HTTPAuthorizationCredentials = Depends(jwt_security),
 ):
     if not credentials:
         raise HTTPException(status_code=401, detail="Invalid token")
 
-    token = credentials.credentials  # toza token
+    # Faqat haqiqiy (imzosi to'g'ri) tokenlarni blacklist'ga yozamiz
+    decode_jwt_token(credentials.credentials, expected_type="access")
+    blacklist_token(session, credentials.credentials)
 
-    session.add(TokenBlacklist(token=token))
+    if data and data.refresh_token:
+        try:
+            decode_jwt_token(data.refresh_token, expected_type="refresh")
+            blacklist_token(session, data.refresh_token)
+        except HTTPException:
+            pass  # muddati o'tgan/noto'g'ri refresh token - baribir ishlamaydi
+
     session.commit()
+    response.delete_cookie("access_token")
 
     return {"detail": "Logout successfully"}
 
@@ -208,6 +263,8 @@ async def create_user(
     last_name: str | None = Form(None),
     is_admin: bool = Form(False),
 ):
+    username, password = _validate_credentials_input(username, password)
+
     if role not in VALID_ROLES:
         raise HTTPException(
             status_code=400,

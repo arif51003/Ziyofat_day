@@ -1,5 +1,5 @@
 import { apiCall, showToast } from '../api.js';
-import { store } from '../store.js';
+import { store, escapeHtml as esc } from '../store.js';
 
 export default async function renderCashier() {
     const container = document.createElement('div');
@@ -12,7 +12,7 @@ export default async function renderCashier() {
         <header style="display: flex; justify-content: space-between; align-items: center; padding: 16px 24px; border-bottom: 1px solid var(--c-border); background: var(--bg-secondary);">
             <div>
                 <h1 style="margin: 0; font-size: 1.2rem;">Kassir</h1>
-                <p style="margin: 4px 0 0; color: var(--text-muted); font-size: 0.9rem;">${store.user?.username || 'User'}</p>
+                <p style="margin: 4px 0 0; color: var(--text-muted); font-size: 0.9rem;">${esc(store.user?.username) || 'User'}</p>
             </div>
             <button id="logout-btn-top" style="padding: 8px 16px; background: var(--c-danger-alpha); color: var(--c-danger); border: none; border-radius: 4px; cursor: pointer;">
                 <i class="ri-logout-box-r-line"></i> Chiqish
@@ -134,7 +134,7 @@ export default async function renderCashier() {
         const rowsHTML = filteredOrders.map(o => `
             <div class="cashier-row" style="cursor: pointer;" data-order-id="${o.id}">
                 <div style="color: var(--text-muted);">#${o.id}</div>
-                <div style="font-weight: 500;">${o.table_no || 'N/A'}</div>
+                <div style="font-weight: 500;">${esc(o.table_no) || 'N/A'}</div>
                 <div style="font-family: monospace; font-weight: 500;">${o.total_amount.toLocaleString()} so'm</div>
                 <div style="font-family: monospace; color: var(--c-success);">${o.paid_amount.toLocaleString()} so'm</div>
                 <div style="font-family: monospace; color: ${o.remaining_amount > 0 ? 'var(--c-warning)' : 'var(--c-success)'}; font-weight: 600;">${o.remaining_amount.toLocaleString()} so'm</div>
@@ -245,7 +245,7 @@ export default async function renderCashier() {
                 return `
                     <div style="padding: 12px; background: var(--bg-secondary); border-radius: var(--border-radius-sm); margin-bottom: 8px;">
                         <div style="display: flex; justify-content: space-between; margin-bottom: 4px;">
-                            <span style="font-weight: 500;">${item.menu_item_name}${item.variant_name ? ' - ' + item.variant_name : ''}</span>
+                            <span style="font-weight: 500;">${esc(item.menu_item_name)}${esc(item.variant_name) ? ' - ' + esc(item.variant_name) : ''}</span>
                             <span style="color: var(--text-muted);">${item.qty}x${item.unit_price}</span>
                         </div>
                         <div style="text-align: right; font-weight: 600; color: var(--c-primary);">${subtotal} so\'m</div>
@@ -257,7 +257,7 @@ export default async function renderCashier() {
                 <div style="margin-bottom: 20px;">
                     <div style="display: flex; justify-content: space-between; margin-bottom: 8px;">
                         <span style="color: var(--text-muted);">Stol:</span>
-                        <span style="font-weight: 600;">${order.table_no}</span>
+                        <span style="font-weight: 600;">${esc(order.table_no)}</span>
                     </div>
                     <div style="display: flex; justify-content: space-between; margin-bottom: 8px;">
                         <span style="color: var(--text-muted);">Waiter:</span>
@@ -334,7 +334,7 @@ export default async function renderCashier() {
     function printReceipt(order) {
         let itemsHtml = order.items.map(i => `
             <tr>
-                <td style="padding: 4px 0;">${i.menu_item_name} ${i.variant_name ? '('+i.variant_name+')' : ''}</td>
+                <td style="padding: 4px 0;">${esc(i.menu_item_name)} ${esc(i.variant_name) ? '('+esc(i.variant_name)+')' : ''}</td>
                 <td style="text-align: right; white-space: nowrap;">${i.qty} x ${i.unit_price}</td>
             </tr>
             <tr>
@@ -360,7 +360,7 @@ export default async function renderCashier() {
                 <div class="line"></div>
                 <p>Sana: ${new Date().toLocaleString('uz-UZ')}</p>
                 <p>Buyurtma ID: #${order.id}</p>
-                <p>Stol: ${order.table_no || 'N/A'}</p>
+                <p>Stol: ${esc(order.table_no) || 'N/A'}</p>
                 <p>Ofitsiant ID: ${order.waiter_id}</p>
                 <div class="line"></div>
                 <table>

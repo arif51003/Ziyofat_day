@@ -53,8 +53,6 @@ export default function renderLogin() {
         const username = usernameInput?.value || '';
         const password = passwordInput?.value || '';
 
-        console.log('Login attempt:', { username, password_length: password.length });
-
         if (!username || !password) {
             showToast('Username va password ni to\'ldiring!', 'error');
             return;
@@ -70,11 +68,8 @@ export default function renderLogin() {
             body.append('password', password);
             if (restaurant_code) body.append('restaurant_code', restaurant_code);
 
-            console.log('Sending to /auth/login/:', body.toString());
-
             const tokenData = await apiCall('/auth/login/', 'POST', body);
 
-            console.log('✅ Login response:', tokenData);
 
             if(tokenData.access_token) {
                 // Use user data from backend if available
@@ -92,8 +87,7 @@ export default function renderLogin() {
                     role: "unknown"
                 };
                 
-                store.login(tokenData.access_token, userData);
-                console.log('✅ User logged in:', userData);
+                store.login(tokenData.access_token, userData, tokenData.refresh_token);
                 showToast('Muvaffaqiyatli kirdingiz!', 'success');
                 window.dispatchEvent(new CustomEvent('navTo', { detail: '/dashboard' }));
             } else {

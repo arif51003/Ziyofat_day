@@ -100,7 +100,7 @@ export default function renderRegister() {
                     is_platform_owner: tokenData.user.is_platform_owner,
                     restaurant: tokenData.user.restaurant
                 };
-                store.login(tokenData.access_token, userData);
+                store.login(tokenData.access_token, userData, tokenData.refresh_token);
                 showToast('Restoran muvaffaqiyatli yaratildi!', 'success');
                 window.dispatchEvent(new CustomEvent('navTo', { detail: '/dashboard' }));
             }
