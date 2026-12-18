@@ -198,8 +198,8 @@ Yaratiladigan demo ma'lumotlar:
 
 ## Birinchi admin yaratish
 
-- **Demo:** seed skriptidan keyin login sahifasida restoran kodi `ziyofat`, login `admin`, parol `admin123`.
-- **Yangi restoran:** login sahifasidagi "Ro'yxatdan o'ting" havolasi (`/auth/register-restaurant`) restoran va uning birinchi admin hisobini yaratadi (14 kunlik trial).
+- **Demo:** seed skriptidan keyin brauzerda `http://127.0.0.1:8000` → "Qurilmani faollashtirish" (restoran kodi `ziyofat`, `admin` / `admin123`), so'ng xodimlar faqat login va parol bilan kiradi.
+- **Yangi restoran:** login sahifasidagi "Ro'yxatdan o'ting" havolasi (`/auth/register-restaurant`) restoran va uning birinchi admin hisobini yaratadi (14 kunlik trial) va shu qurilmani avtomatik faollashtiradi.
 - **Platforma egasi** (barcha restoranlar va obunalarni boshqaradi, restoran kodisiz kiradi):
 
 ```bash
@@ -208,6 +208,29 @@ uv run python scripts/create_platform_owner.py <username> <parol>
 
 Restoran admini xodimlarni (`waiter`, `kitchen`, `cashier`) `/admin` panelidan yoki `/auth/user-create` orqali yaratadi. Admin panelga kirishda login maydoniga `restoran-kodi/username` yoziladi (masalan `ziyofat/admin`); SPA orqali kirgan admin `/admin` ga qayta login qilmasdan o'tadi.
 
+## Qurilmalar va kirish xavfsizligi
+
+Xodim restoran kodini yozmaydi — restoran **qurilmaga** bog'langan:
+
+1. Restoran admini planshet yoki kassa kompyuterida **bir marta** "Qurilmani faollashtirish" qiladi (restoran kodi + admin login/parol + qurilma nomi). Qurilma maxfiy token oladi (`localStorage`, serverda faqat SHA-256 xeshi saqlanadi) va har so'rovda `X-Device-Token` header'ida yuboradi.
+2. Shundan keyin login ekranida restoran nomi ko'rinadi, xodimlar faqat **login va parol** kiritadi.
+3. **Ofitsiant, oshxona va kassir faqat faollashtirilgan qurilmadan kira oladi.** Ishdan ketgan xodim restoran kodini bilsa ham, uydan yoki boshqa restoran qurilmasidan eski joyiga kira olmaydi.
+4. **Admin va platforma egasi** istalgan joydan (telefon, uy) restoran kodi bilan kira oladi.
+
+Sessiyalar darhol bekor bo'ladigan holatlar:
+
+| Holat | Natija |
+|---|---|
+| Admin xodimni **faol emas** yoki **o'chirilgan** qiladi | Xodimning barcha sessiyalari keyingi so'rovdayoq yopiladi |
+| Parol o'zgartiriladi (xodimning o'zi yoki admin) | `token_version` oshadi, boshqa barcha qurilmalardagi sessiyalar yopiladi |
+| Admin qurilmani `/admin` → **Qurilmalar** bo'limida o'chiradi | Shu qurilmadagi xodim sessiyalari yopiladi, qurilma qayta faollashtirilishi kerak |
+
+Nazorat:
+
+- Admin bosh sahifasida **"Xodimlar va qurilmalar"** jadvali: har xodimning oxirgi kirishi (`last_login_at`); 30 kundan beri kirmagan faol xodimlar sariq rangda ko'rsatiladi.
+- Har bir kirish, muvaffaqiyatsiz urinish, parol o'zgarishi va qurilma faollashtirilishi `audit_log` ga yoziladi (IP va qurilma bilan). Jurnalni `/admin` → Audit Log'da ko'rish mumkin, uni o'zgartirib yoki o'chirib bo'lmaydi.
+- Har bir xodim o'z parolini sahifa tepasidagi **"Parol"** tugmasi orqali almashtira oladi.
+
 ## API endpointlar
 
 Barcha endpointlar `/docs` (Swagger UI) orqali interaktiv ko'rinadi. Qisqacha xarita:
@@ -215,9 +238,11 @@ Barcha endpointlar `/docs` (Swagger UI) orqali interaktiv ko'rinadi. Qisqacha xa
 ### Auth — `/auth`
 | Metod | Yo'l | Tavsif | Ruxsat |
 |---|---|---|---|
-| POST | `/auth/login/` | Login, JWT token olish | Ochiq |
+| POST | `/auth/login/` | Login: qurilmadan (`X-Device-Token`) login+parol; yoki admin restoran kodi bilan | Ochiq |
 | POST | `/auth/refresh/` | Access tokenni yangilash | Refresh token |
-| POST | `/auth/register-restaurant` | Yangi restoran + birinchi admin (trial) | Ochiq |
+| POST | `/auth/register-restaurant` | Yangi restoran + birinchi admin (trial) + shu qurilmani faollashtirish | Ochiq |
+| POST | `/auth/device/activate` | Qurilmani restoranga faollashtirish, `device_token` qaytaradi | Restoran admini login/paroli |
+| GET | `/auth/device/info` | Qurilma va restoran nomi (`X-Device-Token`) | Qurilma |
 | POST | `/auth/logout` | Chiqish: access va (body'da berilsa) refresh token bekor qilinadi | Login qilingan |
 | POST | `/auth/user-create` | Yangi xodim yaratish | Faqat Admin |
 
@@ -226,6 +251,7 @@ Barcha endpointlar `/docs` (Swagger UI) orqali interaktiv ko'rinadi. Qisqacha xa
 |---|---|---|
 | GET | `/user/profile/` | O'z profilini ko'rish |
 | PATCH | `/user/profile/update` | Profilni (ism, avatar) tahrirlash |
+| POST | `/user/change-password` | O'z parolini almashtirish (boshqa sessiyalar yopiladi) |
 
 ### Waiter — `/waiter`
 | Metod | Yo'l | Tavsif |
@@ -259,6 +285,12 @@ Barcha endpointlar `/docs` (Swagger UI) orqali interaktiv ko'rinadi. Qisqacha xa
 | GET | `/cashier/orders/{id}/summary` | Buyurtma bo'yicha to'liq hisob |
 | POST | `/cashier/orders/{id}/pay` | To'lov qabul qilish (qisman/to'liq) |
 | POST | `/cashier/orders/{id}/close` | Buyurtmani yopish (to'liq to'langanda) |
+
+### Reports — `/reports` (faqat admin)
+| Metod | Yo'l | Tavsif |
+|---|---|---|
+| GET | `/reports/revenue?period=daily\|monthly&days=30` | Daromad, tannarx va foyda |
+| GET | `/reports/staff-activity?days=30` | Xodimlarning oxirgi kirishi va qurilmalar ro'yxati |
 
 ## Buyurtma workflow
 

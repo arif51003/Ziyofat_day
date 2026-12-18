@@ -54,6 +54,7 @@ TABLES_TO_TRUNCATE = [
     "ingredients",
     "media",
     "token_blacklist",
+    "devices",
     "users",
     "restaurants",
 ]

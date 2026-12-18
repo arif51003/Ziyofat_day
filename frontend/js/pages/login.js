@@ -1,9 +1,58 @@
-import { store, showToast } from '../store.js';
+import { store, showToast, escapeHtml as esc } from '../store.js';
 import { apiCall } from '../api.js';
 
-export default function renderLogin() {
+function userFromResponse(u) {
+    return {
+        id: u.id,
+        username: u.username,
+        role: u.role,
+        first_name: u.first_name,
+        last_name: u.last_name,
+        is_admin: u.is_admin,
+        is_platform_owner: u.is_platform_owner,
+        restaurant: u.restaurant,
+    };
+}
+
+export default async function renderLogin() {
     const container = document.createElement('div');
     container.className = 'login-view';
+
+    // Qurilma faollashtirilgan bo'lsa, u hali ham faolligini va restoran nomini tekshiramiz
+    if (store.deviceToken) {
+        try {
+            const info = await apiCall('/auth/device/info', 'GET');
+            store.updateDeviceInfo(info);
+        } catch (err) {
+            // 401 bo'lsa apiCall tokenni allaqachon o'chirgan (admin qurilmani faolsizlantirgan)
+        }
+    }
+
+    const device = store.deviceToken ? store.device : null;
+
+    const deviceBanner = device
+        ? `
+            <div style="background: var(--c-primary-alpha, rgba(99,102,241,0.1)); border-radius: 8px; padding: 12px; margin-bottom: 20px; text-align: left;">
+                <div style="font-weight: 600; font-size: 1.05rem;"><i class="ri-store-2-line"></i> ${esc(device.restaurant?.name)}</div>
+                <div style="color: var(--text-muted); font-size: 0.85rem; margin-top: 2px;"><i class="ri-tablet-line"></i> ${esc(device.name)}</div>
+            </div>`
+        : `
+            <div style="background: rgba(245,158,11,0.1); border-radius: 8px; padding: 12px; margin-bottom: 20px; text-align: left; font-size: 0.9rem;">
+                <div style="font-weight: 600; color: var(--c-warning);"><i class="ri-error-warning-line"></i> Bu qurilma faollashtirilmagan</div>
+                <div style="color: var(--text-muted); margin-top: 4px;">Xodimlar (ofitsiant, oshxona, kassa) faqat faollashtirilgan qurilmadan kira oladi. Bu yerda faqat admin restoran kodi bilan kira oladi.</div>
+                <button type="button" class="btn btn-primary" id="go-activate-btn" style="margin-top: 10px; width: 100%;">
+                    <i class="ri-shield-keyhole-line"></i> Qurilmani faollashtirish
+                </button>
+            </div>`;
+
+    const codeField = device
+        ? ''
+        : `
+                <div class="input-group" style="text-align: left;">
+                    <label class="input-label">Restoran kodi (faqat admin)</label>
+                    <input type="text" id="restaurant_code" name="restaurant_code" class="input-field" placeholder="masalan: ziyofat" autocapitalize="off">
+                    <small style="color: var(--text-muted);">Platforma egasi bo'sh qoldiradi</small>
+                </div>`;
 
     container.innerHTML = `
         <div class="login-card glass">
@@ -13,15 +62,14 @@ export default function renderLogin() {
             <h1 class="login-title">Tizimga kirish</h1>
             <p class="login-subtitle">Ziyofat-day boshqaruv paneli</p>
 
+            ${deviceBanner}
+
             <form id="login-form">
-                <div class="input-group" style="text-align: left;">
-                    <label class="input-label">Restoran kodi</label>
-                    <input type="text" id="restaurant_code" name="restaurant_code" class="input-field" placeholder="masalan: ziyofat" autocapitalize="off">
-                </div>
+                ${codeField}
 
                 <div class="input-group" style="text-align: left;">
                     <label class="input-label">Login (Username)</label>
-                    <input type="text" id="username" name="username" class="input-field" placeholder="admin" required>
+                    <input type="text" id="username" name="username" class="input-field" placeholder="login" autocapitalize="off" required>
                 </div>
 
                 <div class="input-group" style="text-align: left; margin-bottom: 32px;">
@@ -34,8 +82,10 @@ export default function renderLogin() {
                 </button>
             </form>
 
-            <p style="margin-top: 20px; text-align: center;">
-                Restoraningiz yo'qmi? <a href="#" id="go-register-link" style="color: var(--c-primary);">Ro'yxatdan o'ting</a>
+            <p style="margin-top: 20px; text-align: center; font-size: 0.9rem;">
+                ${device
+                    ? `<a href="#" id="forget-device-link" style="color: var(--text-muted);">Bu qurilmani boshqa restoranga o'tkazish</a>`
+                    : `Restoraningiz yo'qmi? <a href="#" id="go-register-link" style="color: var(--c-primary);">Ro'yxatdan o'ting</a>`}
             </p>
         </div>
     `;
@@ -45,16 +95,13 @@ export default function renderLogin() {
 
     form.addEventListener('submit', async (e) => {
         e.preventDefault();
-        
-        const restaurantCodeInput = document.getElementById('restaurant_code');
-        const usernameInput = document.getElementById('username');
-        const passwordInput = document.getElementById('password');
-        const restaurant_code = restaurantCodeInput?.value.trim() || '';
-        const username = usernameInput?.value || '';
-        const password = passwordInput?.value || '';
+
+        const restaurant_code = container.querySelector('#restaurant_code')?.value.trim() || '';
+        const username = container.querySelector('#username').value.trim();
+        const password = container.querySelector('#password').value;
 
         if (!username || !password) {
-            showToast('Username va password ni to\'ldiring!', 'error');
+            showToast('Login va parolni to\'ldiring!', 'error');
             return;
         }
 
@@ -62,49 +109,40 @@ export default function renderLogin() {
         submitBtn.innerHTML = '<i class="ri-loader-4-line" style="animation: spin 1s linear infinite;"></i> Tekshirilmoqda...';
 
         try {
-            // Fetch token (Assuming OAuth2 Password Bearer flow standard in FastAPI)
             const body = new URLSearchParams();
             body.append('username', username);
             body.append('password', password);
             if (restaurant_code) body.append('restaurant_code', restaurant_code);
 
             const tokenData = await apiCall('/auth/login/', 'POST', body);
-
-
-            if(tokenData.access_token) {
-                // Use user data from backend if available
-                let userData = tokenData.user ? {
-                    id: tokenData.user.id,
-                    username: tokenData.user.username,
-                    role: tokenData.user.role,
-                    first_name: tokenData.user.first_name,
-                    last_name: tokenData.user.last_name,
-                    is_admin: tokenData.user.is_admin,
-                    is_platform_owner: tokenData.user.is_platform_owner,
-                    restaurant: tokenData.user.restaurant
-                } : {
-                    username: username,
-                    role: "unknown"
-                };
-                
-                store.login(tokenData.access_token, userData, tokenData.refresh_token);
-                showToast('Muvaffaqiyatli kirdingiz!', 'success');
-                window.dispatchEvent(new CustomEvent('navTo', { detail: '/dashboard' }));
-            } else {
-                showToast('❌ Login muvaffaqsiz - token yo\'q', 'error');
-                console.error('No access token in response:', tokenData);
-            }
-
+            store.login(tokenData.access_token, userFromResponse(tokenData.user), tokenData.refresh_token);
+            showToast('Muvaffaqiyatli kirdingiz!', 'success');
+            window.dispatchEvent(new CustomEvent('navTo', { detail: '/dashboard' }));
         } catch (error) {
-            console.error('❌ Login error:', error);
             submitBtn.disabled = false;
             submitBtn.innerHTML = 'Tizimga kirish <i class="ri-arrow-right-line"></i>';
+            // Qurilma shu orada o'chirilgan bo'lsa - sahifani yangilab, ogohlantirishni ko'rsatamiz
+            if (!store.deviceToken && device) {
+                window.dispatchEvent(new CustomEvent('navTo', { detail: '/login' }));
+            }
         }
     });
 
-    container.querySelector('#go-register-link').addEventListener('click', (e) => {
+    container.querySelector('#go-activate-btn')?.addEventListener('click', () => {
+        window.dispatchEvent(new CustomEvent('navTo', { detail: '/activate' }));
+    });
+
+    container.querySelector('#go-register-link')?.addEventListener('click', (e) => {
         e.preventDefault();
         window.dispatchEvent(new CustomEvent('navTo', { detail: '/register' }));
+    });
+
+    container.querySelector('#forget-device-link')?.addEventListener('click', (e) => {
+        e.preventDefault();
+        if (confirm('Bu qurilma restoranidan uziladi. Qayta ishlatish uchun admin uni yana faollashtirishi kerak bo\'ladi. Davom etasizmi?')) {
+            store.clearDevice();
+            window.dispatchEvent(new CustomEvent('navTo', { detail: '/activate' }));
+        }
     });
 
     return container;

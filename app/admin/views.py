@@ -76,6 +76,7 @@ class UserAdminView(TenantScopedView):
         "is_active",
         "is_admin",
         "is_deleted",
+        "last_login_at",
     ]
     exclude_fields_from_list = [
         "id",
@@ -91,8 +92,9 @@ class UserAdminView(TenantScopedView):
         "is_deleted",
         "created_at",
         "updated_at",
+        "last_login_at",
     ]
-    exclude_fields_from_edit = ["id", "avatar_id", "created_at", "updated_at"]
+    exclude_fields_from_edit = ["id", "avatar_id", "created_at", "updated_at", "last_login_at"]
 
     async def before_create(self, request: Request, data: dict[str, Any], obj: Any) -> None:
         pwd = data.get("password_hash")
@@ -115,6 +117,8 @@ class UserAdminView(TenantScopedView):
                 obj.password_hash = old[0]
         elif not looks_hashed(pwd):
             obj.password_hash = hash_password(pwd)
+            # Yangi parol - xodimning barcha qurilmalardagi sessiyalari darhol bekor bo'ladi
+            obj.token_version = (obj.token_version or 0) + 1
 
         await _attach_image(request, data, obj, "avatar_id")
 
@@ -253,7 +257,18 @@ class MenuVariantView(TenantScopedView):
 
 
 class AuditLogView(TenantScopedView):
-    pass
+    """Kirishlar va muhim amallar jurnali - faqat o'qish uchun (o'zgartirib bo'lmaydi)."""
+
+    fields = ["created_at", "user_id", "action", "entity", "entity_id", "meta"]
+
+    def can_create(self, request: Request) -> bool:
+        return False
+
+    def can_edit(self, request: Request) -> bool:
+        return False
+
+    def can_delete(self, request: Request) -> bool:
+        return False
 
 
 class IngredientsView(TenantScopedView):
@@ -270,6 +285,19 @@ class IngredientStockView(TenantScopedView):
 
 class StockMovementsView(TenantScopedView):
     pass
+
+
+class DeviceView(TenantScopedView):
+    """Faollashtirilgan qurilmalar. Yangi qurilma faqat qurilmaning o'zida
+    "Qurilmani faollashtirish" orqali qo'shiladi; bu yerda nomini o'zgartirish,
+    faolsizlantirish (yo'qolgan/o'g'irlangan qurilma) yoki o'chirish mumkin."""
+
+    fields = ["id", "name", "is_active", "last_used_at", "created_at"]
+    exclude_fields_from_edit = ["id", "last_used_at", "created_at"]
+    exclude_fields_from_list = ["id"]
+
+    def can_create(self, request: Request) -> bool:
+        return False
 
 
 class RestaurantView(ModelView):

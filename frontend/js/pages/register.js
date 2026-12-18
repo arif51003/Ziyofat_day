@@ -20,7 +20,7 @@ export default function renderRegister() {
                 </div>
 
                 <div class="input-group" style="text-align: left;">
-                    <label class="input-label">Restoran kodi (login uchun)</label>
+                    <label class="input-label">Restoran kodi (qurilmalarni faollashtirish uchun)</label>
                     <input type="text" id="restaurant_code" class="input-field" placeholder="masalan: coffee-lux" autocapitalize="off" required>
                 </div>
 
@@ -100,6 +100,10 @@ export default function renderRegister() {
                     is_platform_owner: tokenData.user.is_platform_owner,
                     restaurant: tokenData.user.restaurant
                 };
+                if (tokenData.device_token) {
+                    // Ro'yxatdan o'tilgan qurilma restoranning birinchi faollashtirilgan qurilmasi bo'ladi
+                    store.setDevice(tokenData.device_token, tokenData.device);
+                }
                 store.login(tokenData.access_token, userData, tokenData.refresh_token);
                 showToast('Restoran muvaffaqiyatli yaratildi!', 'success');
                 window.dispatchEvent(new CustomEvent('navTo', { detail: '/dashboard' }));

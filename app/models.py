@@ -74,6 +74,10 @@ class User(BaseModel):
     is_platform_owner: Mapped[bool] = mapped_column(Boolean, default=False)
     is_deleted: Mapped[bool] = mapped_column(Boolean, default=False)
 
+    # Parol o'zgarganda oshiriladi: JWT ichidagi "ver" bunga teng bo'lmasa token yaroqsiz
+    token_version: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    last_login_at: Mapped[datetime] = mapped_column(DateTime, nullable=True)
+
     restaurant: Mapped["Restaurant"] = relationship("Restaurant", back_populates="users")
     orders: Mapped[list["Order"]] = relationship("Order", back_populates="waiter")
     avatar: Mapped["Media"] = relationship("Media", foreign_keys=[avatar_id])
@@ -86,6 +90,30 @@ class User(BaseModel):
 
     def __repr__(self):
         return self.username
+
+
+class Device(BaseModel):
+    """Restoran admini bir marta faollashtirgan qurilma (planshet, kassa kompyuteri).
+    Xodimlar (waiter/kitchen/cashier) faqat shunday qurilmadan kira oladi va
+    restoran qurilmadan aniqlanadi - xodim restoran kodini yozmaydi."""
+
+    __tablename__ = "devices"
+
+    restaurant_id: Mapped[int] = mapped_column(BigInteger, ForeignKey("restaurants.id"))
+    name: Mapped[str] = mapped_column(String(50))
+    # Qurilma tokenining SHA-256 xeshi; tokenning o'zi faqat qurilmada saqlanadi
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True)
+    activated_by: Mapped[int] = mapped_column(ForeignKey("users.id"), nullable=True)
+    last_used_at: Mapped[datetime] = mapped_column(DateTime, nullable=True)
+
+    restaurant: Mapped["Restaurant"] = relationship("Restaurant")
+
+    def __admin_repr__(self, request: Request):
+        return self.name
+
+    def __repr__(self):
+        return self.name
 
 
 class DiningTable(BaseModel):

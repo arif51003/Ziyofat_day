@@ -1,17 +1,33 @@
 import { store, API_BASE, escapeHtml } from './store.js';
 import { apiCall } from './api.js';
+import { openChangePasswordModal } from './password.js';
+
+// Har bir rol sahifasidagi "Chiqish" tugmasi yoniga "Parolni o'zgartirish" qo'shadi
+function addAccountButtons(root) {
+    const logoutBtn = root.querySelector('#logout-btn-top');
+    if (!logoutBtn || root.querySelector('#change-password-btn')) return;
+    const btn = document.createElement('button');
+    btn.id = 'change-password-btn';
+    btn.type = 'button';
+    btn.innerHTML = '<i class="ri-lock-password-line"></i> Parol';
+    btn.title = "Parolni o'zgartirish";
+    btn.style.cssText = 'padding: 8px 16px; margin-right: 8px; background: var(--bg-primary); color: var(--text-primary); border: 1px solid var(--c-border); border-radius: 4px; cursor: pointer;';
+    btn.addEventListener('click', openChangePasswordModal);
+    logoutBtn.parentNode.insertBefore(btn, logoutBtn);
+}
 
 // ---- Router ----
 const routes = {
     '/login': () => import('./pages/login.js').then(m => m.default()),
     '/register': () => import('./pages/register.js').then(m => m.default()),
+    '/activate': () => import('./pages/activate.js').then(m => m.default()),
     '/dashboard': () => renderDashboard(),
 };
 
 async function navigateTo(path) {
     console.log(`📍 Navigating to: ${path}`);
     
-    const publicPaths = ['/login', '/register'];
+    const publicPaths = ['/login', '/register', '/activate'];
     if (!publicPaths.includes(path) && !store.isAuthenticated()) {
         console.log('🚫 Not authenticated, redirecting to /login');
         path = '/login';
@@ -33,6 +49,7 @@ async function navigateTo(path) {
         const content = await renderer();
         appRoot.innerHTML = '';
         appRoot.appendChild(content);
+        if (path === '/dashboard') addAccountButtons(content);
         history.pushState(null, '', path);
         console.log(`✅ Page loaded: ${path}`);
     } catch (e) {

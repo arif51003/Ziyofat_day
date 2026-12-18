@@ -1,4 +1,3 @@
-from datetime import UTC, datetime
 from typing import Annotated
 
 from fastapi import Depends, HTTPException, status
@@ -8,7 +7,8 @@ from sqlalchemy.orm import joinedload
 
 from app.database import db_dep
 from app.models import User
-from app.utils import decode_jwt_token, has_active_subscription, is_token_blacklisted
+from app.security import ensure_session_valid
+from app.utils import decode_jwt_token, is_token_blacklisted
 
 jwt_security = HTTPBearer(auto_error=False)
 
@@ -20,34 +20,20 @@ def get_current_user_jwt(
         raise HTTPException(status_code=401, detail="Invalid credentials")
 
     token = credentials.credentials
-    decoded = decode_jwt_token(token, expected_type="access")
+    decoded = decode_jwt_token(token, expected_type="access")  # imzo va muddat
 
     if is_token_blacklisted(session, token):
         raise HTTPException(status_code=401, detail="Token in blacklist")
 
-    user_id = decoded["sub"]
-    exp = datetime.fromtimestamp(decoded["exp"], tz=UTC)
-
-    if exp < datetime.now(UTC):
-        raise HTTPException(status_code=401, detail="Token expired.")
-
     stmt = (
         select(User)
-        .where(User.id == user_id)
+        .where(User.id == decoded["sub"])
         .options(joinedload(User.avatar), joinedload(User.restaurant))
     )
     user = session.execute(stmt).scalars().first()
 
-    if not user or user.is_deleted:
-        raise HTTPException(status_code=401, detail="User not found")
-
-    if not user.is_active:
-        raise HTTPException(status_code=403, detail="Foydalanuvchi faol emas")
-
-    if not has_active_subscription(user.restaurant):
-        raise HTTPException(status_code=403, detail="Restoran obunasi faol emas")
-
-    return user
+    # faol/o'chirilmagan, parol o'zgarmagan, obuna, xodim bo'lsa - qurilma faol
+    return ensure_session_valid(session, user, decoded)
 
 
 # Role-based dependencies

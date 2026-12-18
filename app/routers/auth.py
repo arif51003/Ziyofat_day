@@ -10,8 +10,16 @@ from sqlalchemy.orm import joinedload
 from app.config import settings
 from app.database import db_dep
 from app.dependencies import admin_user
-from app.models import Restaurant, User
+from app.models import Device, Restaurant, User
 from app.schemas import RefreshTokenRequest
+from app.security import (
+    DEVICE_HEADER,
+    device_from_request,
+    ensure_session_valid,
+    is_staff,
+    log_event,
+    new_device_token,
+)
 from app.utils import (
     blacklist_token,
     decode_jwt_token,
@@ -19,30 +27,45 @@ from app.utils import (
     has_active_subscription,
     hash_password,
     is_token_blacklisted,
+    token_fingerprint,
     verify_password,
 )
 
 MIN_PASSWORD_LENGTH = 6
-INVALID_LOGIN = "Login, parol yoki restoran kodi noto'g'ri"
+INVALID_LOGIN = "Login yoki parol noto'g'ri"
+STAFF_NEEDS_DEVICE = (
+    "Xodimlar faqat restoranning faollashtirilgan qurilmasidan kira oladi. "
+    "Admin bu qurilmani faollashtirsin"
+)
 
 
 def _normalize_code(code: str | None) -> str:
     return (code or "").strip().lower()
 
 
-def _validate_credentials_input(username: str, password: str) -> tuple[str, str]:
-    username = (username or "").strip()
-    if not username:
-        raise HTTPException(status_code=400, detail="Username bo'sh bo'lmasligi kerak")
+def _validate_password(password: str) -> str:
     if len(password or "") < MIN_PASSWORD_LENGTH:
         raise HTTPException(
             status_code=400,
             detail=f"Parol kamida {MIN_PASSWORD_LENGTH} ta belgidan iborat bo'lishi kerak",
         )
-    return username, password
+    return password
+
+
+def _validate_credentials_input(username: str, password: str) -> tuple[str, str]:
+    username = (username or "").strip()
+    if not username:
+        raise HTTPException(status_code=400, detail="Username bo'sh bo'lmasligi kerak")
+    return username, _validate_password(password)
 
 
 router = APIRouter(prefix="/auth", tags=["Auth"])
+
+
+def _restaurant_out(restaurant: Restaurant | None) -> dict | None:
+    if not restaurant:
+        return None
+    return {"id": restaurant.id, "name": restaurant.name, "code": restaurant.code}
 
 
 def _user_out(user: User) -> dict:
@@ -54,16 +77,110 @@ def _user_out(user: User) -> dict:
         "last_name": user.last_name,
         "is_admin": user.is_admin,
         "is_platform_owner": user.is_platform_owner,
-        "restaurant": (
-            {
-                "id": user.restaurant.id,
-                "name": user.restaurant.name,
-                "code": user.restaurant.code,
-            }
-            if user.restaurant
-            else None
-        ),
+        "restaurant": _restaurant_out(user.restaurant),
     }
+
+
+def _device_out(device: Device) -> dict:
+    return {
+        "id": device.id,
+        "name": device.name,
+        "restaurant": _restaurant_out(device.restaurant),
+    }
+
+
+def issue_tokens(user: User, device: Device | None) -> tuple[str, str]:
+    return generate_jwt_tokens(
+        user.id,
+        token_version=user.token_version or 0,
+        device_id=device.id if device else None,
+    )
+
+
+def set_admin_cookie(request: Request, response: Response, user: User, access_token: str):
+    if user.is_admin or user.is_platform_owner:
+        # SPA orqali kirgan admin /admin panelga qayta login qilmasdan o'tadi
+        response.set_cookie(
+            key="access_token",
+            value=access_token,
+            httponly=True,
+            max_age=settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
+            secure=request.url.scheme == "https",
+            samesite="lax",
+        )
+
+
+def _create_device(db, restaurant: Restaurant, admin: User, name: str) -> tuple[Device, str]:
+    raw = new_device_token()
+    device = Device(
+        restaurant_id=restaurant.id,
+        name=(name or "").strip()[:50] or "Qurilma",
+        token_hash=token_fingerprint(raw),
+        is_active=True,
+        activated_by=admin.id,
+        last_used_at=datetime.now(),
+    )
+    db.add(device)
+    db.flush()
+    device.restaurant = restaurant
+    return device, raw
+
+
+@router.post("/device/activate", status_code=201)
+async def activate_device(
+    request: Request,
+    db: db_dep,
+    restaurant_code: str = Form(...),
+    username: str = Form(...),
+    password: str = Form(...),
+    device_name: str = Form("Qurilma"),
+):
+    """Restoran admini qurilmani (planshet/kassa) bir marta faollashtiradi.
+    Javobdagi device_token faqat bir marta ko'rsatiladi - qurilma uni saqlab,
+    har so'rovda X-Device-Token header'ida yuboradi."""
+    restaurant = db.scalar(
+        select(Restaurant).where(Restaurant.code == _normalize_code(restaurant_code))
+    )
+    user = (
+        db.scalar(
+            select(User).where(
+                User.username == (username or "").strip(),
+                User.restaurant_id == restaurant.id,
+            )
+        )
+        if restaurant
+        else None
+    )
+    if (
+        not user
+        or user.is_deleted
+        or not password
+        or not verify_password(password, user.password_hash)
+    ):
+        raise HTTPException(status_code=401, detail="Restoran kodi, login yoki parol noto'g'ri")
+    if not user.is_admin:
+        raise HTTPException(
+            status_code=403, detail="Qurilmani faqat restoran admini faollashtiradi"
+        )
+    if not user.is_active:
+        raise HTTPException(status_code=403, detail="Foydalanuvchi faol emas")
+    if not has_active_subscription(restaurant):
+        raise HTTPException(status_code=403, detail="Restoran obunasi faol emas")
+
+    device, raw = _create_device(db, restaurant, user, device_name)
+    log_event(db, user, "device_activated", request, device_id=device.id, device_name=device.name)
+    db.commit()
+
+    return {"device_token": raw, "device": _device_out(device)}
+
+
+@router.get("/device/info")
+async def device_info(request: Request, db: db_dep):
+    """Login ekranida restoran nomini ko'rsatish va qurilma hali faolligini tekshirish uchun."""
+    device = device_from_request(db, request)
+    if not device:
+        raise HTTPException(status_code=400, detail=f"{DEVICE_HEADER} header berilmagan")
+    return _device_out(device)
 
 
 @router.post("/login/")
@@ -75,45 +192,52 @@ async def login(
     password: str | None = Form(None),
     restaurant_code: str | None = Form(None),
 ):
+    """Kirish uch xil:
+    - faollashtirilgan qurilmadan (X-Device-Token): restoran qurilmadan olinadi,
+      xodim faqat username + parol kiritadi;
+    - restoran kodi bilan: faqat restoran admini (masalan telefondan, uydan);
+    - kodsiz va qurilmasiz: platforma egasi.
+    """
     username = (username or "").strip()
     if not username or not password:
         raise HTTPException(status_code=400, detail="Username va parol kiritilishi shart")
 
-    # restaurant_code bo'sh bo'lsa - platforma egasi (restaurant_id NULL) sifatida qidiramiz,
-    # bo'lsa - o'sha restoran ichidan username qidiramiz (username restoran ichida unique)
-    stmt = select(User).options(joinedload(User.restaurant))
+    device = device_from_request(db, request)
+    stmt = select(User).options(joinedload(User.restaurant)).where(User.username == username)
 
-    code = _normalize_code(restaurant_code)
-    if code:
+    if device:
+        stmt = stmt.where(User.restaurant_id == device.restaurant_id)
+    elif code := _normalize_code(restaurant_code):
         restaurant = db.scalar(select(Restaurant).where(Restaurant.code == code))
         if not restaurant:
             raise HTTPException(status_code=401, detail=INVALID_LOGIN)
-        stmt = stmt.where(User.username == username, User.restaurant_id == restaurant.id)
+        stmt = stmt.where(User.restaurant_id == restaurant.id)
     else:
-        stmt = stmt.where(User.username == username, User.restaurant_id.is_(None))
+        stmt = stmt.where(User.restaurant_id.is_(None))
 
     user = db.execute(stmt).scalars().first()
     # Bir xil javob: foydalanuvchi bor-yo'qligini oshkor qilmaymiz
     if not user or user.is_deleted or not verify_password(password, user.password_hash):
+        if user and not user.is_deleted:
+            log_event(db, user, "login_failed", request, device_id=device.id if device else None)
+            db.commit()
         raise HTTPException(status_code=401, detail=INVALID_LOGIN)
     if not user.is_active:
         raise HTTPException(status_code=403, detail="Foydalanuvchi faol emas")
     if not has_active_subscription(user.restaurant):
         raise HTTPException(status_code=403, detail="Restoran obunasi faol emas")
+    if is_staff(user) and not device:
+        raise HTTPException(status_code=403, detail=STAFF_NEEDS_DEVICE)
 
-    access_token, refresh_token = generate_jwt_tokens(user.id)
+    now = datetime.now()
+    user.last_login_at = now
+    if device:
+        device.last_used_at = now
+    log_event(db, user, "login", request, device_id=device.id if device else None)
+    db.commit()
 
-    if user.is_admin or user.is_platform_owner:
-        # Also authenticate the Starlette-Admin session so an admin who logs
-        # in through the SPA can open /admin without logging in a second time.
-        response.set_cookie(
-            key="access_token",
-            value=access_token,
-            httponly=True,
-            max_age=settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
-            secure=request.url.scheme == "https",
-            samesite="lax",
-        )
+    access_token, refresh_token = issue_tokens(user, device)
+    set_admin_cookie(request, response, user, access_token)
 
     return {
         "access_token": access_token,
@@ -124,6 +248,7 @@ async def login(
 
 @router.post("/register-restaurant", status_code=201)
 async def register_restaurant(
+    request: Request,
     db: db_dep,
     restaurant_name: str = Form(...),
     restaurant_code: str = Form(...),
@@ -132,9 +257,10 @@ async def register_restaurant(
     password: str = Form(...),
     first_name: str | None = Form(None),
     last_name: str | None = Form(None),
+    device_name: str = Form("Asosiy qurilma"),
 ):
     """Ochiq (auth talab qilinmaydigan) ro'yxatdan o'tish: yangi restoran + uning
-    birinchi admin hisobini bir vaqtda yaratadi, trial holatida boshlaydi."""
+    birinchi admin hisobini yaratadi (trial) va shu qurilmani darhol faollashtiradi."""
     restaurant_code = _normalize_code(restaurant_code)
     restaurant_name = restaurant_name.strip()
     username, password = _validate_credentials_input(username, password)
@@ -155,7 +281,7 @@ async def register_restaurant(
 
     existing = db.scalar(select(Restaurant).where(Restaurant.code == restaurant_code))
     if existing:
-        raise HTTPException(status_code=400, detail="Bu restoran kodi band") from None
+        raise HTTPException(status_code=400, detail="Bu restoran kodi band")
 
     restaurant = Restaurant(
         name=restaurant_name,
@@ -166,7 +292,12 @@ async def register_restaurant(
         is_active=True,
     )
     db.add(restaurant)
-    db.flush()  # restaurant.id kerak
+    try:
+        db.flush()  # restaurant.id kerak
+    except IntegrityError:
+        # Ikki so'rov bir vaqtda bir xil kodni olsa
+        db.rollback()
+        raise HTTPException(status_code=400, detail="Bu restoran kodi band") from None
 
     admin_user_obj = User(
         restaurant_id=restaurant.id,
@@ -176,23 +307,30 @@ async def register_restaurant(
         first_name=first_name,
         last_name=last_name,
         is_admin=True,
+        token_version=0,
+        last_login_at=datetime.now(),
     )
     db.add(admin_user_obj)
+    db.flush()
+
+    device, raw_device_token = _create_device(db, restaurant, admin_user_obj, device_name)
+    log_event(db, admin_user_obj, "restaurant_registered", request, device_id=device.id)
     try:
         db.commit()
     except IntegrityError:
-        # Ikki so'rov bir vaqtda bir xil kodni olsa
         db.rollback()
         raise HTTPException(status_code=400, detail="Bu restoran kodi band") from None
     db.refresh(admin_user_obj)
     admin_user_obj.restaurant = restaurant
 
-    access_token, refresh_token = generate_jwt_tokens(admin_user_obj.id)
+    access_token, refresh_token = issue_tokens(admin_user_obj, device)
 
     return {
         "access_token": access_token,
         "refresh_token": refresh_token,
         "user": _user_out(admin_user_obj),
+        "device_token": raw_device_token,
+        "device": _device_out(device),
     }
 
 
@@ -203,15 +341,18 @@ async def refresh(db: db_dep, data: RefreshTokenRequest):
     if is_token_blacklisted(db, data.refresh_token):
         raise HTTPException(status_code=401, detail="Refresh token bekor qilingan")
 
-    user_id = decoded_data["sub"]
+    user = db.scalar(
+        select(User).where(User.id == decoded_data["sub"]).options(joinedload(User.restaurant))
+    )
+    # parol o'zgarmagan, foydalanuvchi faol, qurilma (xodim uchun) hali faol
+    ensure_session_valid(db, user, decoded_data)
 
-    user = db.scalar(select(User).where(User.id == user_id).options(joinedload(User.restaurant)))
-    if not user or user.is_deleted or not user.is_active:
-        raise HTTPException(status_code=401, detail="User not found yoki faol emas")
-    if not has_active_subscription(user.restaurant):
-        raise HTTPException(status_code=403, detail="Restoran obunasi faol emas")
-
-    access_token = generate_jwt_tokens(user_id, is_access_only=True)
+    access_token = generate_jwt_tokens(
+        user.id,
+        is_access_only=True,
+        token_version=user.token_version or 0,
+        device_id=decoded_data.get("dev"),
+    )
 
     return {
         "access_token": access_token,

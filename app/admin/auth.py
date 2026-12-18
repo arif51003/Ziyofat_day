@@ -1,4 +1,4 @@
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 from fastapi import HTTPException, Request, Response
 from starlette_admin.auth import AuthProvider
@@ -7,6 +7,7 @@ from starlette_admin.exceptions import LoginFailed
 from app.config import settings
 from app.database import get_db
 from app.models import Restaurant, User
+from app.security import ensure_session_valid, log_event
 from app.utils import (
     blacklist_token,
     decode_jwt_token,
@@ -69,6 +70,12 @@ class JSONAuthProvider(AuthProvider):
 
             if not has_active_subscription(user.restaurant):
                 raise LoginFailed("Restoran obunasi faol emas.")
+
+            user.last_login_at = datetime.now()
+            log_event(db, user, "admin_panel_login", request)
+            db.commit()
+            token_version = user.token_version or 0
+            user_id = user.id
         finally:
             db.close()
 
@@ -81,9 +88,10 @@ class JSONAuthProvider(AuthProvider):
             else settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60
         )
         token = generate_jwt_tokens(
-            user.id,
+            user_id,
             is_access_only=True,
             access_expires_delta=timedelta(seconds=expire_delta) if remember_me else None,
+            token_version=token_version,
         )
 
         response.set_cookie(
@@ -119,13 +127,13 @@ class JSONAuthProvider(AuthProvider):
 
             user = db.query(User).filter(User.id == user_id).first()
 
-            if user is None or user.is_deleted or not user.is_active:
+            if user is None or not (user.is_admin or user.is_platform_owner):
                 return None
 
-            if not (user.is_admin or user.is_platform_owner):
-                return None
-
-            if not has_active_subscription(user.restaurant):
+            try:
+                # faol, o'chirilmagan, parol o'zgarmagan (token_version), obuna faol
+                ensure_session_valid(db, user, payload)
+            except HTTPException:
                 return None
 
             # Tenant-scoped ModelViews read this to filter rows to the

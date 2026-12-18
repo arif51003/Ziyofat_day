@@ -31,6 +31,9 @@ export async function apiCall(endpoint, method = 'GET', body = null, _retried = 
     if (store.token) {
         headers['Authorization'] = `Bearer ${store.token}`;
     }
+    if (store.deviceToken) {
+        headers['X-Device-Token'] = store.deviceToken;
+    }
 
     const config = {
         method,
@@ -63,7 +66,11 @@ export async function apiCall(endpoint, method = 'GET', body = null, _retried = 
         if (!response.ok) {
             // Handle token expiration / 401
             // Login/register so'rovidagi 401 - bu shunchaki noto'g'ri parol
-            const isAuthEndpoint = endpoint.startsWith('/auth/login') || endpoint.startsWith('/auth/register');
+            const isAuthEndpoint = endpoint.startsWith('/auth/login') || endpoint.startsWith('/auth/register') || endpoint.startsWith('/auth/device');
+            // Admin qurilmani o'chirgan bo'lsa - qurilma tokenini unutamiz
+            if (response.status === 401 && typeof data.detail === 'string' && data.detail.includes('qurilma faolsizlantirilgan')) {
+                store.clearDevice();
+            }
             if (response.status === 401 && !isAuthEndpoint) {
                 // Access token muddati o'tgan bo'lsa - refresh token bilan yangilab, qayta urinamiz
                 if (!_retried && await tryRefresh()) {

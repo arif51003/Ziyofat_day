@@ -25,6 +25,29 @@ export const store = {
     token: localStorage.getItem('access_token') || null,
     refreshToken: localStorage.getItem('refresh_token') || null,
     user: readJSON('user'),
+    // Faollashtirilgan qurilma: token (maxfiy) va restoran/qurilma nomi (ko'rsatish uchun).
+    // Logout qilinganda ham saqlanib qoladi - u odamga emas, qurilmaga tegishli.
+    deviceToken: localStorage.getItem('device_token') || null,
+    device: readJSON('device'),
+
+    setDevice(token, device) {
+        this.deviceToken = token;
+        this.device = device;
+        localStorage.setItem('device_token', token);
+        localStorage.setItem('device', JSON.stringify(device));
+    },
+
+    updateDeviceInfo(device) {
+        this.device = device;
+        localStorage.setItem('device', JSON.stringify(device));
+    },
+
+    clearDevice() {
+        this.deviceToken = null;
+        this.device = null;
+        localStorage.removeItem('device_token');
+        localStorage.removeItem('device');
+    },
 
     login(token, user, refreshToken = null) {
         this.token = token;

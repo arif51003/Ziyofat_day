@@ -4,6 +4,7 @@ from app.admin.auth import JSONAuthProvider
 from app.database import engine
 from app.models import (
     AuditLog,
+    Device,
     DiningTable,
     Ingredient,
     IngredientStock,
@@ -21,6 +22,7 @@ from app.models import (
 
 from .views import (
     AuditLogView,
+    DeviceView,
     IngredientStockView,
     IngredientsView,
     MenuCategoryView,
@@ -45,6 +47,7 @@ admin = Admin(
 
 admin.add_view(RestaurantView(Restaurant, icon="fa fa-building"))
 admin.add_view(UserAdminView(User, icon="fa fa-users"))
+admin.add_view(DeviceView(Device, icon="fa fa-tablet", label="Qurilmalar"))
 admin.add_view(MenuCategoryView(MenuCategory, icon="fa fa-list"))
 admin.add_view(MenuItemView(MenuItem, icon="fa fa-utensils"))
 admin.add_view(TableViews(DiningTable, icon="fa fa-chair"))

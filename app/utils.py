@@ -27,12 +27,21 @@ def generate_jwt_tokens(
     user_id: int,
     is_access_only: bool = False,
     access_expires_delta: timedelta | None = None,
+    *,
+    token_version: int = 0,
+    device_id: int | None = None,
 ):
+    """ver = foydalanuvchining token_version'i (parol almashsa eski tokenlar o'ladi),
+    dev = xodim kirgan qurilma id'si (qurilma o'chirilsa sessiya ham o'ladi)."""
+    base_claims = {"sub": str(user_id), "ver": token_version}
+    if device_id is not None:
+        base_claims["dev"] = device_id
+
     access_token = jwt.encode(
         algorithm=settings.ALGORITHM,
         key=settings.SECRET_KEY,
         claims={
-            "sub": str(user_id),
+            **base_claims,
             "type": "access",
             "exp": datetime.now(UTC)
             + (access_expires_delta or timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES)),
@@ -46,7 +55,7 @@ def generate_jwt_tokens(
         algorithm=settings.ALGORITHM,
         key=settings.SECRET_KEY,
         claims={
-            "sub": str(user_id),
+            **base_claims,
             "type": "refresh",
             "exp": datetime.now(UTC) + timedelta(days=settings.REFRESH_TOKEN_EXPIRE_DAYS),
         },

@@ -47,6 +47,12 @@ export default async function renderAdmin() {
             <div id="summary-cards" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px; margin-bottom: 24px;"></div>
 
             <div id="report-table"></div>
+
+            <div style="margin-top: 40px;">
+                <h2 style="margin-top: 0;">Xodimlar va qurilmalar</h2>
+                <p style="color: var(--text-muted); margin: 0 0 16px;">30 kundan beri kirmagan faol xodimlar sariq rangda. Ishdan ketgan bo'lsa, <a href="${API_BASE}/admin/user/list" style="color: var(--c-primary);">boshqaruv panelida</a> ularni faol emas qiling. Yo'qolgan qurilmani <a href="${API_BASE}/admin/device/list" style="color: var(--c-primary);">Qurilmalar</a> bo'limida o'chiring.</p>
+                <div id="staff-activity"></div>
+            </div>
         </div>
     `;
 
@@ -164,7 +170,47 @@ export default async function renderAdmin() {
         window.dispatchEvent(new CustomEvent('navTo', { detail: '/login' }));
     });
 
+    function fmtDate(v) {
+        return v ? new Date(v).toLocaleString('uz-UZ') : '—';
+    }
+
+    const roleNames = { waiter: 'Ofitsiant', kitchen: 'Oshxona', cashier: 'Kassir', admin: 'Admin' };
+
+    async function loadStaffActivity() {
+        const wrap = container.querySelector('#staff-activity');
+        try {
+            const data = await apiCall('/reports/staff-activity?days=30', 'GET');
+            const staffRows = data.staff.map(u => `
+                <div style="display: grid; grid-template-columns: 1.4fr 1fr 1.2fr 0.8fr; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--c-border); ${u.stale ? 'background: rgba(245,158,11,0.12);' : ''}">
+                    <div><strong>${esc(u.username)}</strong>${u.full_name ? `<div style="color: var(--text-muted); font-size: 0.85rem;">${esc(u.full_name)}</div>` : ''}</div>
+                    <div>${esc(roleNames[u.role] || u.role)}</div>
+                    <div>${fmtDate(u.last_login_at)}</div>
+                    <div style="color: ${u.is_active ? 'var(--c-success)' : 'var(--c-danger)'};">${u.is_active ? 'Faol' : 'Faol emas'}</div>
+                </div>`).join('');
+            const deviceRows = data.devices.length ? data.devices.map(d => `
+                <div style="display: grid; grid-template-columns: 1.4fr 1.2fr 1.2fr 0.8fr; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--c-border);">
+                    <div><i class="ri-tablet-line"></i> ${esc(d.name)}</div>
+                    <div>${fmtDate(d.created_at)}</div>
+                    <div>${fmtDate(d.last_used_at)}</div>
+                    <div style="color: ${d.is_active ? 'var(--c-success)' : 'var(--c-danger)'};">${d.is_active ? 'Faol' : 'O\'chirilgan'}</div>
+                </div>`).join('') : '<div style="padding: 12px; color: var(--text-muted);">Hali faollashtirilgan qurilma yo\'q</div>';
+            const head = (cols) => `<div style="display: grid; grid-template-columns: ${cols}; gap: 8px; padding: 10px 12px; font-weight: 600; color: var(--text-muted); border-bottom: 1px solid var(--c-border);">`;
+            wrap.innerHTML = `
+                <div style="background: var(--bg-secondary); border-radius: 8px; margin-bottom: 24px; overflow-x: auto;">
+                    ${head('1.4fr 1fr 1.2fr 0.8fr')}<div>Xodim</div><div>Rol</div><div>Oxirgi kirish</div><div>Holat</div></div>
+                    ${staffRows}
+                </div>
+                <div style="background: var(--bg-secondary); border-radius: 8px; overflow-x: auto;">
+                    ${head('1.4fr 1.2fr 1.2fr 0.8fr')}<div>Qurilma</div><div>Faollashtirilgan</div><div>Oxirgi ishlatilgan</div><div>Holat</div></div>
+                    ${deviceRows}
+                </div>`;
+        } catch (error) {
+            wrap.innerHTML = '';
+        }
+    }
+
     loadReport();
+    loadStaffActivity();
 
     return container;
 }

@@ -6,7 +6,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
 from app.dependencies import admin_user, db_dep
-from app.models import Ingredient, MenuIngredient, Order
+from app.models import Device, Ingredient, MenuIngredient, Order, User
 from app.schemas.reports import RevenueBucket, RevenueReportResponse
 
 router = APIRouter(prefix="/reports", tags=["Reports"])
@@ -115,3 +115,50 @@ def get_revenue_report(
         total_cost=sum(b.cost for b in bucket_list),
         total_profit=sum(b.profit for b in bucket_list),
     )
+
+
+@router.get("/staff-activity")
+def get_staff_activity(admin: admin_user, db: db_dep, days: int = 30):
+    """Xodimlar va ularning oxirgi kirishi. `days` kundan beri kirmagan faol
+    xodimlar `stale=True` bilan belgilanadi - ishdan ketgan bo'lsa admin ularni
+    /admin panelda faol emas qilishi kerak."""
+    if days <= 0 or days > 366:
+        raise HTTPException(status_code=400, detail="days 1 dan 366 gacha bo'lishi kerak")
+
+    threshold = datetime.now() - timedelta(days=days)
+    users = db.scalars(
+        select(User)
+        .where(User.restaurant_id == admin.restaurant_id, User.is_deleted.is_(False))
+        .order_by(User.last_login_at.asc().nulls_first(), User.username)
+    ).all()
+
+    devices = db.scalars(
+        select(Device).where(Device.restaurant_id == admin.restaurant_id).order_by(Device.id)
+    ).all()
+
+    return {
+        "days": days,
+        "staff": [
+            {
+                "id": u.id,
+                "username": u.username,
+                "full_name": " ".join(x for x in (u.first_name, u.last_name) if x) or None,
+                "role": u.role,
+                "is_admin": u.is_admin,
+                "is_active": u.is_active,
+                "last_login_at": u.last_login_at,
+                "stale": u.is_active and (u.last_login_at is None or u.last_login_at < threshold),
+            }
+            for u in users
+        ],
+        "devices": [
+            {
+                "id": d.id,
+                "name": d.name,
+                "is_active": d.is_active,
+                "created_at": d.created_at,
+                "last_used_at": d.last_used_at,
+            }
+            for d in devices
+        ],
+    }
