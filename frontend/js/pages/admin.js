@@ -5,13 +5,15 @@ export default async function renderAdmin() {
     const container = document.createElement('div');
     container.style.cssText = 'display: flex; flex-direction: column; height: 100%; overflow: hidden;';
 
+    // Foyda hisobotini faqat restoran egasi ko'radi; admin (menejer) - xodimlar va qurilmalarni
+    const isOwner = store.user?.role === 'owner';
     let period = 'daily';
     let days = 30;
 
     container.innerHTML = `
         <header style="display: flex; justify-content: space-between; align-items: center; padding: 16px 24px; border-bottom: 1px solid var(--c-border); background: var(--bg-secondary);">
             <div>
-                <h1 style="margin: 0; font-size: 1.2rem;">Admin Paneli</h1>
+                <h1 style="margin: 0; font-size: 1.2rem;">${isOwner ? 'Restoran egasi paneli' : 'Admin paneli'}</h1>
                 <p style="margin: 4px 0 0; color: var(--text-muted); font-size: 0.9rem;">${esc(store.user?.username) || 'Admin'}</p>
             </div>
             <div style="display: flex; gap: 12px; align-items: center;">
@@ -24,6 +26,7 @@ export default async function renderAdmin() {
             </div>
         </header>
         <div style="flex: 1; overflow-y: auto; padding: 24px;">
+${isOwner ? `
             <div style="margin-bottom: 24px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;">
                 <div>
                     <h2 style="margin-top: 0;">Daromad va Foyda Hisoboti</h2>
@@ -47,10 +50,11 @@ export default async function renderAdmin() {
             <div id="summary-cards" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px; margin-bottom: 24px;"></div>
 
             <div id="report-table"></div>
+            ` : ''}
 
-            <div style="margin-top: 40px;">
+            <div style="${isOwner ? 'margin-top: 40px;' : ''}">
                 <h2 style="margin-top: 0;">Xodimlar va qurilmalar</h2>
-                <p style="color: var(--text-muted); margin: 0 0 16px;">30 kundan beri kirmagan faol xodimlar sariq rangda. Ishdan ketgan bo'lsa, <a href="${API_BASE}/admin/user/list" style="color: var(--c-primary);">boshqaruv panelida</a> ularni faol emas qiling. Yo'qolgan qurilmani <a href="${API_BASE}/admin/device/list" style="color: var(--c-primary);">Qurilmalar</a> bo'limida o'chiring.</p>
+                <p style="color: var(--text-muted); margin: 0 0 16px;">${isOwner ? 'Adminlar va xodimlar' : 'Xodimlar'}; 30 kundan beri kirmagan faollari sariq rangda. Ishdan ketgan bo'lsa, <a href="${API_BASE}/admin/user/list" style="color: var(--c-primary);">boshqaruv panelida</a> ularni faol emas qiling. Yo'qolgan qurilmani <a href="${API_BASE}/admin/device/list" style="color: var(--c-primary);">Qurilmalar</a> bo'limida o'chiring.</p>
                 <div id="staff-activity"></div>
             </div>
         </div>
@@ -137,6 +141,7 @@ export default async function renderAdmin() {
 
     const tabDaily = container.querySelector('#tab-daily');
     const tabMonthly = container.querySelector('#tab-monthly');
+    if (isOwner) {
 
     tabDaily.addEventListener('click', () => {
         period = 'daily';
@@ -164,6 +169,7 @@ export default async function renderAdmin() {
         days = parseInt(e.target.value);
         loadReport();
     });
+    }
 
     container.querySelector('#logout-btn-top').addEventListener('click', () => {
         store.logout();
@@ -174,7 +180,7 @@ export default async function renderAdmin() {
         return v ? new Date(v).toLocaleString('uz-UZ') : '—';
     }
 
-    const roleNames = { waiter: 'Ofitsiant', kitchen: 'Oshxona', cashier: 'Kassir', admin: 'Admin' };
+    const roleNames = { waiter: 'Ofitsiant', kitchen: 'Oshxona', cashier: 'Kassir', admin: 'Admin (menejer)', owner: 'Restoran egasi' };
 
     async function loadStaffActivity() {
         const wrap = container.querySelector('#staff-activity');
@@ -209,7 +215,7 @@ export default async function renderAdmin() {
         }
     }
 
-    loadReport();
+    if (isOwner) loadReport();
     loadStaffActivity();
 
     return container;

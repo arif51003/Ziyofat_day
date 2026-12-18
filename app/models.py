@@ -8,10 +8,12 @@ from sqlalchemy import (
     DateTime,
     Float,
     ForeignKey,
+    Index,
     Integer,
     String,
     UniqueConstraint,
     func,
+    text,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -54,6 +56,13 @@ class User(BaseModel):
     __tablename__ = "users"
     __table_args__ = (
         UniqueConstraint("restaurant_id", "username", name="uq_user_restaurant_username"),
+        # Har restoranda bitta (o'chirilmagan) restoran egasi
+        Index(
+            "uq_restaurant_owner",
+            "restaurant_id",
+            unique=True,
+            postgresql_where=text("role = 'owner' AND is_deleted = false"),
+        ),
     )
 
     # NULL faqat platforma egasi (is_platform_owner) uchun - u hech qaysi restoranga tegishli emas

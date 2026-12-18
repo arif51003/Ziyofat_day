@@ -5,8 +5,9 @@ from fastapi import APIRouter, HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 
-from app.dependencies import admin_user, db_dep
+from app.dependencies import admin_user, db_dep, owner_user
 from app.models import Device, Ingredient, MenuIngredient, Order, User
+from app.roles import OWNER, STAFF_ROLES
 from app.schemas.reports import RevenueBucket, RevenueReportResponse
 
 router = APIRouter(prefix="/reports", tags=["Reports"])
@@ -18,7 +19,7 @@ def _bucket_key(when: datetime, period: str) -> str:
 
 @router.get("/revenue", response_model=RevenueReportResponse)
 def get_revenue_report(
-    admin: admin_user,
+    admin: owner_user,  # foyda/tannarx - faqat restoran egasi
     db: db_dep,
     period: str = "daily",
     days: int = 30,
@@ -126,11 +127,15 @@ def get_staff_activity(admin: admin_user, db: db_dep, days: int = 30):
         raise HTTPException(status_code=400, detail="days 1 dan 366 gacha bo'lishi kerak")
 
     threshold = datetime.now() - timedelta(days=days)
-    users = db.scalars(
-        select(User)
-        .where(User.restaurant_id == admin.restaurant_id, User.is_deleted.is_(False))
-        .order_by(User.last_login_at.asc().nulls_first(), User.username)
-    ).all()
+    stmt = select(User).where(
+        User.restaurant_id == admin.restaurant_id,
+        User.is_deleted.is_(False),
+        User.id != admin.id,
+    )
+    if admin.role != OWNER:
+        # Admin (menejer) faqat o'zidan pastdagi xodimlarni ko'radi
+        stmt = stmt.where(User.role.in_(STAFF_ROLES))
+    users = db.scalars(stmt.order_by(User.last_login_at.asc().nulls_first(), User.username)).all()
 
     devices = db.scalars(
         select(Device).where(Device.restaurant_id == admin.restaurant_id).order_by(Device.id)
@@ -144,7 +149,6 @@ def get_staff_activity(admin: admin_user, db: db_dep, days: int = 30):
                 "username": u.username,
                 "full_name": " ".join(x for x in (u.first_name, u.last_name) if x) or None,
                 "role": u.role,
-                "is_admin": u.is_admin,
                 "is_active": u.is_active,
                 "last_login_at": u.last_login_at,
                 "stale": u.is_active and (u.last_login_at is None or u.last_login_at < threshold),

@@ -13,6 +13,12 @@ from starlette_admin.fields import EnumField, FileField, PasswordField, StringFi
 
 from app.media import save_image
 from app.models import Restaurant, User
+from app.roles import (
+    OWNER,
+    ROLE_LABELS,
+    is_management_role,
+    manageable_roles,
+)
 from app.utils import hash_password
 
 
@@ -25,11 +31,18 @@ class TenantScopedView(ModelView):
 
     Restricts list/count/detail (and therefore edit/delete, which look the
     row up via get_details_query) to the logged-in admin's own restaurant,
-    and auto-assigns restaurant_id on create. Platform-owner accounts
-    (is_platform_owner=True, not tied to a restaurant) bypass the filter
-    and see everything. restaurant_id itself is never a form field, so a
-    restaurant admin can't reassign a row to another tenant.
+    and auto-assigns restaurant_id on create. restaurant_id itself is never
+    a form field, so a restaurant admin can't reassign a row to another tenant.
+
+    Restoranning ichki ma'lumotlari (buyurtma, to'lov, menyu, ombor, xodimlar,
+    qurilmalar, jurnal) faqat o'sha restoran admini uchun: platforma egasi bu
+    bo'limlarni umuman ko'rmaydi (is_accessible=False). U faqat restoranlar,
+    obuna va restoran admin hisoblarini boshqaradi.
     """
+
+    def is_accessible(self, request: Request) -> bool:
+        user = getattr(request.state, "user", None)
+        return bool(user and not user.is_platform_owner)
 
     exclude_fields_from_create = ["restaurant_id"]
     exclude_fields_from_edit = ["restaurant_id"]
@@ -40,8 +53,12 @@ class TenantScopedView(ModelView):
             # Shouldn't happen (auth middleware runs first) - fail closed.
             return stmt.where(self.model.restaurant_id == -1)
         if user.is_platform_owner:
-            return stmt
+            return self._owner_scope(stmt)
         return stmt.where(self.model.restaurant_id == user.restaurant_id)
+
+    def _owner_scope(self, stmt):
+        # Odatiy holda platforma egasi hech narsa ko'rmaydi (is_accessible ham yopiq)
+        return stmt.where(self.model.restaurant_id == -1)
 
     def get_list_query(self, request: Request):
         return self._scope(super().get_list_query(request), request)
@@ -53,9 +70,6 @@ class TenantScopedView(ModelView):
         return self._scope(super().get_details_query(request), request)
 
     def can_create(self, request: Request) -> bool:
-        # Platforma egasi hech qaysi restoranga tegishli emas - u yaratgan menyu,
-        # stol va h.k. qaysi restoranga yozilishini bilib bo'lmaydi. Bu ma'lumotlarni
-        # restoran admini kiritadi; platforma egasi ularni faqat ko'radi va tahrirlaydi.
         user = getattr(request.state, "user", None)
         return bool(user and not user.is_platform_owner)
 
@@ -72,15 +86,7 @@ class UserAdminView(TenantScopedView):
         "first_name",
         "last_name",
         "password_hash",
-        EnumField(
-            "role",
-            choices=[
-                ("waiter", "Ofitsiant"),
-                ("kitchen", "Oshxona"),
-                ("cashier", "Kassir"),
-                ("admin", "Admin"),
-            ],
-        ),
+        EnumField("role", choices=list(ROLE_LABELS.items())),
         FileField("img_file", label="Avatar"),
         "created_at",
         "updated_at",
@@ -107,26 +113,47 @@ class UserAdminView(TenantScopedView):
     ]
     exclude_fields_from_edit = ["id", "avatar_id", "created_at", "updated_at", "last_login_at"]
 
+    def is_accessible(self, request: Request) -> bool:
+        return getattr(request.state, "user", None) is not None
+
     def can_create(self, request: Request) -> bool:
         return getattr(request.state, "user", None) is not None
 
-    # Platforma egasi hisoblari bu yerda ko'rinmaydi va tahrirlanmaydi: ular terminalda
-    # scripts/create_platform_owner.py bilan yaratiladi, parol esa SPA'dagi "Parol" tugmasi bilan.
-    def get_list_query(self, request: Request):
-        return super().get_list_query(request).where(User.is_platform_owner.is_(False))
-
-    def get_count_query(self, request: Request):
-        return super().get_count_query(request).where(User.is_platform_owner.is_(False))
-
-    def get_details_query(self, request: Request):
-        return super().get_details_query(request).where(User.is_platform_owner.is_(False))
+    def _scope(self, stmt, request: Request):
+        """Har kim faqat o'zidan PASTDAGI rollarni ko'radi (va shuning uchun
+        tahrirlaydi/o'chiradi): platforma egasi - restoran egalarini, restoran
+        egasi - adminlar va xodimlarni, admin - faqat xodimlarni. O'zini ham
+        ko'rmaydi (o'z rolini oshirish yoki o'zini bloklashning oldi olinadi);
+        o'z parolini SPA'dagi "Parol" tugmasi bilan almashtiradi."""
+        user = getattr(request.state, "user", None)
+        stmt = stmt.where(User.is_platform_owner.is_(False))
+        if user is None:
+            return stmt.where(User.id == -1)
+        stmt = stmt.where(User.role.in_(manageable_roles(user)), User.id != user.id)
+        if not user.is_platform_owner:
+            stmt = stmt.where(User.restaurant_id == user.restaurant_id)
+        return stmt
 
     def get_fields_list(self, request: Request, action: RequestAction = RequestAction.LIST):
-        fields = super().get_fields_list(request, action)
+        fields = list(super().get_fields_list(request, action))
         user = getattr(request.state, "user", None)
         if not (user and user.is_platform_owner):
-            # Restoran admini faqat o'z restoraniga xodim qo'shadi - restoran tanlanmaydi
+            # Restoran ichida restoran tanlanmaydi - hamma narsa o'z restoraniga yoziladi
             fields = [f for f in fields if f.name != "restaurant"]
+        if action in (RequestAction.CREATE, RequestAction.EDIT):
+            # Rol tanlovida faqat o'zidan pastdagi rollar
+            allowed = manageable_roles(user)
+            fields = [
+                EnumField(
+                    "role",
+                    label="Rol",
+                    choices=[(r, ROLE_LABELS[r]) for r in allowed],
+                    required=True,
+                )
+                if f.name == "role"
+                else f
+                for f in fields
+            ]
         return fields
 
     async def validate(self, request: Request, data: dict[str, Any]) -> None:
@@ -145,6 +172,10 @@ class UserAdminView(TenantScopedView):
         if not data.get("role"):
             errors["role"] = "Rol tanlanishi shart"
 
+        role = data.get("role")
+        if role and role not in manageable_roles(user):
+            errors["role"] = "Bu rolni berishga huquqingiz yo'q"
+
         if user and user.is_platform_owner and data.get("restaurant") is None:
             # Restoransiz foydalanuvchi platforma darajasidagi hisob bo'lib qolardi
             errors["restaurant"] = "Restoran tanlanishi shart"
@@ -159,15 +190,28 @@ class UserAdminView(TenantScopedView):
             if request.state.session.scalar(stmt) is not None:
                 errors["username"] = "Bu restoranda shunday login bor"
 
+            if role == OWNER:
+                stmt = select(User.id).where(
+                    User.restaurant_id == restaurant_id,
+                    User.role == OWNER,
+                    User.is_deleted.is_(False),
+                )
+                if not is_create:
+                    stmt = stmt.where(User.id != int(request.path_params.get("pk")))
+                if request.state.session.scalar(stmt) is not None:
+                    errors["restaurant"] = (
+                        "Bu restoranning egasi bor. Avval eski egani o'chirilgan deb belgilang"
+                    )
+
         if errors:
             raise FormValidationError(errors)
         await super().validate(request, data)
 
     @staticmethod
     def _sync_admin_flag(obj: Any) -> None:
-        # Huquq rolga bog'liq: "admin" roli = restoran admini. Aks holda masalan
+        # Huquq rolga bog'liq: faqat owner/admin rollari boshqaruvchi. Aks holda masalan
         # ofitsiant roli + admin belgisi qurilmasiz kirish huquqini berib qo'yardi.
-        obj.is_admin = obj.role == "admin"
+        obj.is_admin = is_management_role(obj.role)
         obj.is_platform_owner = False
         if obj.username:
             obj.username = obj.username.strip()
@@ -339,7 +383,12 @@ class MenuVariantView(TenantScopedView):
 
 
 class AuditLogView(TenantScopedView):
-    """Kirishlar va muhim amallar jurnali - faqat o'qish uchun (o'zgartirib bo'lmaydi)."""
+    """Kirishlar va muhim amallar jurnali - faqat o'qish uchun (o'zgartirib bo'lmaydi).
+    Faqat restoran egasi ko'radi: unda adminlarning ham kirishlari bor."""
+
+    def is_accessible(self, request: Request) -> bool:
+        user = getattr(request.state, "user", None)
+        return bool(user and not user.is_platform_owner and user.role == OWNER)
 
     fields = ["created_at", "user_id", "action", "entity", "entity_id", "meta"]
 
@@ -404,10 +453,12 @@ class RestaurantView(ModelView):
         "is_active",
         "created_at",
         "updated_at",
-        # Faqat yaratishda: restoranning birinchi admin hisobi
-        StringField("admin_username", label="Admin login", required=True),
-        PasswordField("admin_password", label="Admin parol (kamida 6 belgi)", required=True),
-        StringField("admin_first_name", label="Admin ismi"),
+        # Faqat yaratishda: restoran egasining hisobi
+        StringField("admin_username", label="Restoran egasi: login", required=True),
+        PasswordField(
+            "admin_password", label="Restoran egasi: parol (kamida 6 belgi)", required=True
+        ),
+        StringField("admin_first_name", label="Restoran egasi: ismi"),
     ]
     _admin_fields = ["admin_username", "admin_password", "admin_first_name"]
     exclude_fields_from_create = ["id", "created_at", "updated_at"]
@@ -440,7 +491,7 @@ class RestaurantView(ModelView):
 
         if is_create:
             if not (data.get("admin_username") or "").strip():
-                errors["admin_username"] = "Admin login kiritilishi shart"
+                errors["admin_username"] = "Restoran egasining logini kiritilishi shart"
             if len(data.get("admin_password") or "") < 6:
                 errors["admin_password"] = "Parol kamida 6 ta belgidan iborat bo'lishi kerak"
 
@@ -465,7 +516,7 @@ class RestaurantView(ModelView):
                 username=data["admin_username"].strip(),
                 password_hash=hash_password(data["admin_password"]),
                 first_name=(data.get("admin_first_name") or "").strip() or None,
-                role="admin",
+                role=OWNER,
                 is_admin=True,
                 is_active=True,
             )

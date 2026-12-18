@@ -1,8 +1,8 @@
 """
 Ziyofat Day uchun namuna (demo) ma'lumotlar bilan bazani to'ldirish skripti.
 
-DIQQAT: bu skript quyidagi jadvallardagi BARCHA mavjud ma'lumotlarni
-o'chirib tashlaydi (TRUNCATE ... CASCADE) va o'rniga to'liq bog'langan
+DIQQAT: bu skript barcha restoranlar va ularning BARCHA ma'lumotlarini
+o'chirib tashlaydi (platforma egasi hisoblari bundan mustasno) va o'rniga to'liq bog'langan
 (retsept, ombor, buyurtma namunalari bilan) yangi demo ma'lumotlarni
 joylashtiradi.
 
@@ -39,7 +39,10 @@ from app.utils import hash_password
 
 DEMO_RESTAURANT_CODE = "ziyofat"
 
+# users va restaurants bu ro'yxatda YO'Q: TRUNCATE ... CASCADE ular orqali
+# platforma egasi hisobini ham o'chirib yuborardi. Ular quyida DELETE bilan tozalanadi.
 TABLES_TO_TRUNCATE = [
+    "order_item_modifier",  # eski migratsiyalardan qolgan, order_item ga bog'langan
     "audit_log",
     "payment",
     "order_item",
@@ -52,17 +55,19 @@ TABLES_TO_TRUNCATE = [
     "menu_category",
     "dining_table",
     "ingredients",
-    "media",
     "token_blacklist",
     "devices",
-    "users",
-    "restaurants",
 ]
 
 
 def wipe_tables(db):
+    """Restoran ma'lumotlarini to'liq tozalaydi, platforma egasi hisob(lar)i qoladi."""
     table_list = ", ".join(TABLES_TO_TRUNCATE)
-    db.execute(text(f"TRUNCATE TABLE {table_list} RESTART IDENTITY CASCADE"))
+    db.execute(text(f"TRUNCATE TABLE {table_list} RESTART IDENTITY"))
+    db.execute(text("DELETE FROM users WHERE NOT is_platform_owner"))
+    db.execute(text("UPDATE users SET avatar_id = NULL"))
+    db.execute(text("DELETE FROM media"))
+    db.execute(text("DELETE FROM restaurants"))
     db.commit()
 
 
@@ -102,7 +107,8 @@ def seed_users(db) -> dict[str, User]:
         )
 
     users = {
-        "admin": make("admin", "admin", "Sardor", "Administrator", is_admin=True),
+        "admin": make("admin", "owner", "Sardor", "Egasi", is_admin=True),
+        "menejer": make("menejer", "admin", "Kamola", "Menejer", is_admin=True),
         "aziz": make("aziz", "waiter", "Aziz", "Karimov"),
         "malika": make("malika", "waiter", "Malika", "Yusupova"),
         "javlon": make("javlon", "waiter", "Javlon", "Toshpo'latov"),
@@ -669,6 +675,7 @@ def main():
         print("Demo ma'lumotlar muvaffaqiyatli joylandi.")
         print(f"  Restoran: {restaurant.name} (kirish kodi: {restaurant.code})")
         print(f"  Foydalanuvchilar: {len(users)} (parol: <username>123, masalan admin123)")
+        print("    admin = restoran egasi, menejer = admin (menejer)")
         print(f"  Stollar: {len(tables)}")
         print(f"  Kategoriyalar: {len(categories)}")
         print(f"  Ingredientlar: {len(ingredients)}")

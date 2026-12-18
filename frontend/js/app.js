@@ -140,6 +140,7 @@ async function renderDashboard() {
                 console.log('✅ Cashier interface loaded');
                 break;
                 
+            case 'owner':
             case 'admin':
                 // Admin: Show revenue/profit dashboard
                 console.log('📥 Loading admin dashboard...');

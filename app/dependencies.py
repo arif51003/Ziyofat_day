@@ -7,6 +7,7 @@ from sqlalchemy.orm import joinedload
 
 from app.database import db_dep
 from app.models import User
+from app.roles import OWNER
 from app.security import ensure_session_valid
 from app.utils import decode_jwt_token, is_token_blacklisted
 
@@ -68,11 +69,21 @@ def require_cashier(user: Annotated[User, Depends(get_current_user_jwt)]) -> Use
 
 
 def require_admin(user: Annotated[User, Depends(get_current_user_jwt)]) -> User:
-    """Ensure user is an admin of their own restaurant"""
+    """Restoran boshqaruvi: restoran egasi yoki admin (menejer)"""
     if not user.is_admin:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Faqat admin uchun",
+        )
+    return user
+
+
+def require_owner(user: Annotated[User, Depends(get_current_user_jwt)]) -> User:
+    """Restoran egasi (har restoranda bitta). Foyda hisoboti va adminlarni boshqarish."""
+    if user.role != OWNER or user.is_platform_owner:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Faqat restoran egasi uchun",
         )
     return user
 
@@ -95,4 +106,5 @@ waiter_user = Annotated[User, Depends(require_waiter)]
 kitchen_user = Annotated[User, Depends(require_kitchen)]
 cashier_user = Annotated[User, Depends(require_cashier)]
 admin_user = Annotated[User, Depends(require_admin)]
+owner_user = Annotated[User, Depends(require_owner)]
 platform_owner_user = Annotated[User, Depends(require_platform_owner)]

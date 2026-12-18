@@ -71,15 +71,18 @@ O'zbekistondagi ko'plab restoran va kafelarda buyurtmalar qog'ozda yoki og'zaki 
 
 ## Foydalanuvchi rollari
 
-| Rol | Imkoniyatlari |
-|---|---|
-| **Admin** | Xodimlarni yaratadi, menyu/stol/ingredient boshqaradi, barcha hisobotlarni ko'radi (`/admin` paneli orqali) |
-| **Ofitsiant (waiter)** | Login/logout, profilini ko'rish/tahrirlash, stol ochish/band qilish, buyurtma yozish va oshxonaga yuborish, tayyor taomni mijozga berilgan deb belgilash, o'zi ochgan buyurtmalarni ko'rish va qidirish |
-| **Oshxona (kitchen)** | O'ziga tegishli stansiya (station) bo'yicha joriy buyurtmalarni ko'radi, tayyorlashni boshlaydi va tayyor deb belgilaydi |
-| **Kassir (cashier)** | Barcha to'lanmagan/to'langan buyurtmalarni ko'radi, to'lov qabul qiladi, buyurtmani yopadi, chek chiqaradi |
-| **Mijoz** | Login qilmaydi — faqat frontend orqali ochiq menyuni ko'radi |
+Rollar ierarxiyasi: **platforma egasi → restoran egasi → admin (menejer) → xodimlar**. Har kim faqat o'zidan **pastdagi** rollarni yaratadi, ko'radi va boshqaradi; o'z rolini o'zgartira yoki o'zini bloklay olmaydi (rol mantig'i: `app/roles.py`).
 
-Har bir muhim amal (buyurtma ochish, yopish, to'lov, foydalanuvchi yaratish va h.k.) `audit_log` jadvaliga yoziladi.
+| Rol | Kim yaratadi | Imkoniyatlari |
+|---|---|---|
+| **Platforma egasi** | `scripts/create_platform_owner.py` | Restoranlar va obuna; restoran **egalarini** yaratish, parolini tiklash, bloklash. Restoranning ichki ma'lumotlarini ko'rmaydi |
+| **Restoran egasi** (`owner`) | Platforma egasi (restoran bilan birga). Har restoranda **bitta** | Restorandagi hamma narsa: **daromad/foyda hisoboti**, kirishlar jurnali, **adminlarni** qo'shish/o'zgartirish/bloklash, xodimlar, menyu, ombor, qurilmalar |
+| **Admin / menejer** (`admin`) | Restoran egasi | Menyu, stol, ombor, qurilmalar; faqat **ofitsiant, oshxona, kassir**larni boshqaradi. Foyda hisobotini, jurnalni, egani va boshqa adminlarni ko'rmaydi |
+| **Ofitsiant (waiter)** | Ega yoki admin | Stol ochish, buyurtma yozish va oshxonaga yuborish, tayyor taomni mijozga berish, o'z buyurtmalarini ko'rish va qidirish |
+| **Oshxona (kitchen)** | Ega yoki admin | Oshxona navbatini ko'radi, tayyorlashni boshlaydi va tayyor deb belgilaydi |
+| **Kassir (cashier)** | Ega yoki admin | To'lanmagan/to'langan buyurtmalar, to'lov qabul qilish, buyurtmani yopish, chek chiqarish |
+
+Ega va admin istalgan joydan kiradi; ofitsiant, oshxona va kassir faqat faollashtirilgan qurilmadan. Kimningdir roli yoki paroli o'zgarsa, uning eski sessiyalari darhol yopiladi.
 
 ## Loyihani ishga tushirish
 
@@ -189,7 +192,7 @@ Yaratiladigan demo ma'lumotlar:
 | Model | Miqdor | Izoh |
 |---|---|---|
 | Restoran | 1 ta | `Ziyofat (demo)`, kirish kodi: **`ziyofat`**, obuna faol (1 yil) |
-| Foydalanuvchilar | 8 ta | 1 admin, 3 waiter, 2 kitchen, 2 cashier. Parol: `<username>123` (masalan `admin` / `admin123`) |
+| Foydalanuvchilar | 9 ta | `admin` — restoran egasi, `menejer` — admin, 3 waiter, 2 kitchen, 2 cashier. Parol: `<username>123` (masalan `admin` / `admin123`) |
 | Stollar | 10 ta | turli sig'imda, 2 tasi band, 1 tasi rezerv holatida |
 | Menyu kategoriyalari | 6 ta | Salatlar, Sho'rvalar, Issiq taomlar, Fast-food, Ichimliklar, Shirinliklar |
 | Menyu bandlari | 24 ta | har biri narx, stansiya va **to'liq retsept** bilan |
@@ -208,13 +211,18 @@ Yangi restoranlarni **faqat platforma egasi** qo'shadi — istalgan odam o'zi re
    uv run python scripts/create_platform_owner.py <login> <parol>
    ```
 
-2. `/admin` ga shu login bilan kiring (restoran kodisiz) → **Restaurant** → **New**. Formada restoran nomi, kodi (`coffee-lux` kabi), obuna holati va **restoranning birinchi admini** (login, parol, ism) kiritiladi. Saqlanganda restoran va uning admin hisobi birga yaratiladi; `trial` uchun tugash sanasi berilmasa 14 kun qo'yiladi.
-3. Restoran kodi, admin logini va parolini restoran egasiga bering. U o'z planshet/kassasida **"Qurilmani faollashtirish"** qiladi, so'ng `/admin` da xodimlar, stollar, menyu va omborni kiritadi.
+2. `/admin` ga shu login bilan kiring (restoran kodisiz) → **Restaurant** → **New**. Formada restoran nomi, kodi (`coffee-lux` kabi), obuna holati va **restoran egasi** (login, parol, ism) kiritiladi. Saqlanganda restoran va egasining hisobi birga yaratiladi; `trial` uchun tugash sanasi berilmasa 14 kun qo'yiladi.
+3. Restoran kodi, login va parolni restoran egasiga bering. U o'z planshet/kassasida **"Qurilmani faollashtirish"** qiladi, so'ng `/admin` da menejer(admin)lar, xodimlar, stollar, menyu va omborni kiritadi.
 4. Obunani shu bo'limda boshqarasiz: `trial` → `active` (to'lovdan keyin), `expired`, `suspended`, tugash sanalari, `is_active`. Obuna tugasa restoranning barcha xodimlari tizimdan chiqariladi.
 
-Platforma egasi xodim qo'shsa, **restoranni tanlashi shart**. Menyu, stol, ombor kabi restoran ma'lumotlarini esa restoran admini kiritadi (platforma egasi ularni ko'radi va tahrirlaydi).
+Platforma egasi `/admin` da faqat ikki bo'limni ko'radi:
 
-Restoran admini `/admin` ga `restoran-kodi/login` ko'rinishida kiradi (masalan `ziyofat/admin`); SPA orqali kirgan admin `/admin` ga qayta login qilmasdan o'tadi. Xodim qo'shganda **rol** huquqni belgilaydi: faqat `admin` roli restoran admini hisoblanadi; rol yoki parol o'zgarsa, xodimning eski sessiyalari yopiladi.
+- **Restaurant** — restoranlar, obuna holati va muddatlari;
+- **Users** — faqat **restoran egalari** (yangi ega qo'shish — restoranni tanlash shart, parolini tiklash, bloklash; har restoranda bitta ega bo'ladi, almashtirish uchun eskisini "o'chirilgan" deb belgilang).
+
+Restoranning ichki ma'lumotlari — buyurtmalar, to'lovlar, menyu, ombor, ofitsiant/oshxona/kassirlar, qurilmalar, kirishlar jurnali — platforma egasiga umuman ko'rinmaydi va uni faqat o'sha restoran admini boshqaradi.
+
+Restoran egasi va admin `/admin` ga `restoran-kodi/login` ko'rinishida kiradi (masalan `ziyofat/admin`); SPA orqali kirganlar `/admin` ga qayta login qilmasdan o'tadi. Kim nimani boshqarishi — [Foydalanuvchi rollari](#foydalanuvchi-rollari) bo'limida.
 
 **Demo:** seed skriptidan keyin "Qurilmani faollashtirish" (restoran kodi `ziyofat`, `admin` / `admin123`), so'ng xodimlar faqat login va parol bilan kiradi.
 
@@ -257,7 +265,7 @@ Barcha endpointlar `/docs` (Swagger UI) orqali interaktiv ko'rinadi. Qisqacha xa
 | POST | `/auth/device/activate` | Qurilmani restoranga faollashtirish, `device_token` qaytaradi | Restoran admini login/paroli |
 | GET | `/auth/device/info` | Qurilma va restoran nomi (`X-Device-Token`) | Qurilma |
 | POST | `/auth/logout` | Chiqish: access va (body'da berilsa) refresh token bekor qilinadi | Login qilingan |
-| POST | `/auth/user-create` | Yangi xodim yaratish | Faqat Admin |
+| POST | `/auth/user-create` | Yangi foydalanuvchi: ega — admin va xodim, admin — faqat xodim | Ega yoki admin |
 
 ### User — `/user`
 | Metod | Yo'l | Tavsif |
@@ -299,11 +307,11 @@ Barcha endpointlar `/docs` (Swagger UI) orqali interaktiv ko'rinadi. Qisqacha xa
 | POST | `/cashier/orders/{id}/pay` | To'lov qabul qilish (qisman/to'liq) |
 | POST | `/cashier/orders/{id}/close` | Buyurtmani yopish (to'liq to'langanda) |
 
-### Reports — `/reports` (faqat admin)
+### Reports — `/reports` (restoran egasi / admin)
 | Metod | Yo'l | Tavsif |
 |---|---|---|
-| GET | `/reports/revenue?period=daily\|monthly&days=30` | Daromad, tannarx va foyda |
-| GET | `/reports/staff-activity?days=30` | Xodimlarning oxirgi kirishi va qurilmalar ro'yxati |
+| GET | `/reports/revenue?period=daily\|monthly&days=30` | Daromad, tannarx va foyda — **faqat restoran egasi** |
+| GET | `/reports/staff-activity?days=30` | Xodimlarning oxirgi kirishi va qurilmalar (admin faqat xodimlarni ko'radi) |
 
 ## Buyurtma workflow
 

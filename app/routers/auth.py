@@ -11,6 +11,7 @@ from app.config import settings
 from app.database import db_dep
 from app.dependencies import admin_user
 from app.models import Device, Restaurant, User
+from app.roles import ALL_ROLES, OWNER, is_management_role, manageable_roles
 from app.schemas import RefreshTokenRequest
 from app.security import (
     DEVICE_HEADER,
@@ -315,7 +316,7 @@ async def register_restaurant(
         restaurant_id=restaurant.id,
         username=username,
         password_hash=hash_password(password),
-        role="admin",
+        role=OWNER,
         first_name=first_name,
         last_name=last_name,
         is_admin=True,
@@ -405,9 +406,6 @@ async def logout(
     return {"detail": "Logout successfully"}
 
 
-VALID_ROLES = {"waiter", "kitchen", "cashier"}
-
-
 @router.post("/user-create", status_code=201)
 async def create_user(
     db: db_dep,
@@ -417,31 +415,30 @@ async def create_user(
     role: str = Form(...),
     first_name: str | None = Form(None),
     last_name: str | None = Form(None),
-    is_admin: bool = Form(False),
 ):
+    """Restoran egasi admin va xodim qo'shadi, admin esa faqat xodim
+    (ofitsiant, oshxona, kassir) qo'shadi."""
     username, password = _validate_credentials_input(username, password)
 
-    if role not in VALID_ROLES:
+    allowed = manageable_roles(admin)
+    if role not in allowed:
         raise HTTPException(
-            status_code=400,
-            detail=f"Noto'g'ri role. Ruxsat etilgan: {', '.join(sorted(VALID_ROLES))}",
+            status_code=403 if role in ALL_ROLES else 400,
+            detail=f"Siz qo'sha oladigan rollar: {', '.join(allowed)}",
         )
 
     stmt = select(User).where(User.username == username, User.restaurant_id == admin.restaurant_id)
-    existing_user = db.execute(stmt).scalars().first()
-    if existing_user:
+    if db.execute(stmt).scalars().first():
         raise HTTPException(status_code=400, detail="Username already exists")
-
-    hashed_password = hash_password(password)
 
     new_user = User(
         restaurant_id=admin.restaurant_id,
         username=username,
-        password_hash=hashed_password,
+        password_hash=hash_password(password),
         role=role,
         first_name=first_name,
         last_name=last_name,
-        is_admin=is_admin,
+        is_admin=is_management_role(role),
     )
     db.add(new_user)
     db.commit()
