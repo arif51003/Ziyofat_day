@@ -19,6 +19,20 @@ from app.routers import (
 
 app = FastAPI(title="ZIYOFAT-DAY")
 
+# Frontend (index.html, JS, CSS) har safar server bilan tekshiriladi: fayl
+# o'zgarmagan bo'lsa brauzer 304 oladi va keshdagisini ishlatadi, o'zgargan bo'lsa
+# yangisini yuklaydi. Aks holda brauzer eski JS'ni soatlab ishlatib, yangilanishdan
+# keyin "rol aniqlanmadi" kabi xatolar chiqadi.
+NO_CACHE = {"Cache-Control": "no-cache"}
+
+
+class FrontendStaticFiles(StaticFiles):
+    def file_response(self, *args, **kwargs):
+        response = super().file_response(*args, **kwargs)
+        response.headers.update(NO_CACHE)
+        return response
+
+
 # Frontend is served by this same app (see the static mounts and SPA
 # fallback route below), so requests are same-origin and CORS isn't needed.
 
@@ -39,8 +53,8 @@ os.makedirs(settings.MEDIA_PATH, exist_ok=True)
 app.mount("/static", StaticFiles(directory=settings.MEDIA_PATH), name="uploads")
 
 # Serve frontend assets
-app.mount("/css", StaticFiles(directory="frontend/css"), name="css")
-app.mount("/js", StaticFiles(directory="frontend/js"), name="js")
+app.mount("/css", FrontendStaticFiles(directory="frontend/css"), name="css")
+app.mount("/js", FrontendStaticFiles(directory="frontend/js"), name="js")
 
 FRONTEND_DIR = Path("frontend").resolve()
 
@@ -74,12 +88,14 @@ async def serve_frontend(full_path: str):
         and requested_path.is_file()
     ):
         if full_path.endswith(".css"):
-            return FileResponse(requested_path, media_type="text/css")
+            return FileResponse(requested_path, media_type="text/css", headers=NO_CACHE)
         elif full_path.endswith(".js"):
-            return FileResponse(requested_path, media_type="application/javascript")
+            return FileResponse(
+                requested_path, media_type="application/javascript", headers=NO_CACHE
+            )
         elif full_path.endswith(".html"):
-            return FileResponse(requested_path, media_type="text/html")
-        return FileResponse(requested_path)
+            return FileResponse(requested_path, media_type="text/html", headers=NO_CACHE)
+        return FileResponse(requested_path, headers=NO_CACHE)
 
     # Default to index.html for SPA client-side routing
-    return FileResponse(FRONTEND_DIR / "index.html", media_type="text/html")
+    return FileResponse(FRONTEND_DIR / "index.html", media_type="text/html", headers=NO_CACHE)
