@@ -126,6 +126,12 @@ def _create_device(db, restaurant: Restaurant, admin: User, name: str) -> tuple[
     return device, raw
 
 
+@router.get("/public-config")
+async def public_config():
+    """Login sahifasi uchun ochiq sozlamalar."""
+    return {"allow_registration": settings.ALLOW_PUBLIC_REGISTRATION}
+
+
 @router.post("/device/activate", status_code=201)
 async def activate_device(
     request: Request,
@@ -259,8 +265,14 @@ async def register_restaurant(
     last_name: str | None = Form(None),
     device_name: str = Form("Asosiy qurilma"),
 ):
-    """Ochiq (auth talab qilinmaydigan) ro'yxatdan o'tish: yangi restoran + uning
-    birinchi admin hisobini yaratadi (trial) va shu qurilmani darhol faollashtiradi."""
+    """Ochiq ro'yxatdan o'tish: yangi restoran + uning birinchi admin hisobini
+    yaratadi (trial) va shu qurilmani darhol faollashtiradi. Faqat
+    ALLOW_PUBLIC_REGISTRATION=true bo'lsa ishlaydi."""
+    if not settings.ALLOW_PUBLIC_REGISTRATION:
+        raise HTTPException(
+            status_code=403,
+            detail="Yangi restoranlarni faqat platforma administratori qo'shadi. Biz bilan bog'laning",
+        )
     restaurant_code = _normalize_code(restaurant_code)
     restaurant_name = restaurant_name.strip()
     username, password = _validate_credentials_input(username, password)

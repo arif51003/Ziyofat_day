@@ -30,6 +30,13 @@ export default async function renderLogin() {
 
     const device = store.deviceToken ? store.device : null;
 
+    let allowRegistration = false;
+    if (!device) {
+        try {
+            allowRegistration = (await apiCall('/auth/public-config', 'GET')).allow_registration;
+        } catch (err) { /* ko'rsatmaymiz */ }
+    }
+
     const deviceBanner = device
         ? `
             <div style="background: var(--c-primary-alpha, rgba(99,102,241,0.1)); border-radius: 8px; padding: 12px; margin-bottom: 20px; text-align: left;">
@@ -85,7 +92,9 @@ export default async function renderLogin() {
             <p style="margin-top: 20px; text-align: center; font-size: 0.9rem;">
                 ${device
                     ? `<a href="#" id="forget-device-link" style="color: var(--text-muted);">Bu qurilmani boshqa restoranga o'tkazish</a>`
-                    : `Restoraningiz yo'qmi? <a href="#" id="go-register-link" style="color: var(--c-primary);">Ro'yxatdan o'ting</a>`}
+                    : allowRegistration
+                        ? `Restoraningiz yo'qmi? <a href="#" id="go-register-link" style="color: var(--c-primary);">Ro'yxatdan o'ting</a>`
+                        : `<span style="color: var(--text-muted);">Restoraningizni ulash uchun platforma administratoriga murojaat qiling</span>`}
             </p>
         </div>
     `;

@@ -19,7 +19,8 @@ Admin panel: **Starlette-Admin** (`/admin`)
 - [Muhit o'zgaruvchilari (.env)](#muhit-ozgaruvchilari-env)
 - [Ma'lumotlar bazasi va migratsiyalar](#malumotlar-bazasi-va-migratsiyalar)
 - [Demo ma'lumotlar bilan to'ldirish (seed)](#demo-malumotlar-bilan-toldirish-seed)
-- [Birinchi admin yaratish](#birinchi-admin-yaratish)
+- [Restoran qo'shish (faqat platforma egasi)](#restoran-qoshish-faqat-platforma-egasi)
+- [Qurilmalar va kirish xavfsizligi](#qurilmalar-va-kirish-xavfsizligi)
 - [API endpointlar](#api-endpointlar)
 - [Buyurtma workflow](#buyurtma-workflow)
 - [Loyiha tuzilishi](#loyiha-tuzilishi)
@@ -150,6 +151,7 @@ Ishga tushgach:
 | `DEBUG` | Debug rejimi | `true` / `false` |
 | `SECRET_KEY` | JWT imzolash uchun maxfiy kalit (production'da uzun, tasodifiy qiymat bo'lishi shart) | `openssl rand -hex 32` bilan generatsiya qiling |
 | `DB_USER` / `DB_PASSWORD` / `DB_HOST` / `DB_PORT` / `DB_NAME` | PostgreSQL ulanish ma'lumotlari | `postgres` / `***` / `localhost` / `5432` / `ziyofat_day` |
+| `ALLOW_PUBLIC_REGISTRATION` | Har kim `/register` orqali restoran ocha oladimi (ixtiyoriy) | `false` (standart) |
 
 `app/config.py` da qo'shimcha standart qiymatlar mavjud: `ACCESS_TOKEN_EXPIRE_MINUTES=30`, `REFRESH_TOKEN_EXPIRE_DAYS=7`, `ALGORITHM=HS256`.
 
@@ -196,17 +198,27 @@ Yaratiladigan demo ma'lumotlar:
 | Namuna buyurtmalar | 3 ta | 1 yopilgan/to'langan, 1 oshxonada tayyorlanayotgan, 1 hali ochiq |
 | Audit log | 3 ta | namuna yozuvlar |
 
-## Birinchi admin yaratish
+## Restoran qo'shish (faqat platforma egasi)
 
-- **Demo:** seed skriptidan keyin brauzerda `http://127.0.0.1:8000` → "Qurilmani faollashtirish" (restoran kodi `ziyofat`, `admin` / `admin123`), so'ng xodimlar faqat login va parol bilan kiradi.
-- **Yangi restoran:** login sahifasidagi "Ro'yxatdan o'ting" havolasi (`/auth/register-restaurant`) restoran va uning birinchi admin hisobini yaratadi (14 kunlik trial) va shu qurilmani avtomatik faollashtiradi.
-- **Platforma egasi** (barcha restoranlar va obunalarni boshqaradi, restoran kodisiz kiradi):
+Yangi restoranlarni **faqat platforma egasi** qo'shadi — istalgan odam o'zi restoran ochib olmasligi uchun ochiq ro'yxatdan o'tish standart holatda o'chiq (`ALLOW_PUBLIC_REGISTRATION=false`).
 
-```bash
-uv run python scripts/create_platform_owner.py <username> <parol>
-```
+1. Platforma egasi hisobini bir marta yarating:
 
-Restoran admini xodimlarni (`waiter`, `kitchen`, `cashier`) `/admin` panelidan yoki `/auth/user-create` orqali yaratadi. Admin panelga kirishda login maydoniga `restoran-kodi/username` yoziladi (masalan `ziyofat/admin`); SPA orqali kirgan admin `/admin` ga qayta login qilmasdan o'tadi.
+   ```bash
+   uv run python scripts/create_platform_owner.py <login> <parol>
+   ```
+
+2. `/admin` ga shu login bilan kiring (restoran kodisiz) → **Restaurant** → **New**. Formada restoran nomi, kodi (`coffee-lux` kabi), obuna holati va **restoranning birinchi admini** (login, parol, ism) kiritiladi. Saqlanganda restoran va uning admin hisobi birga yaratiladi; `trial` uchun tugash sanasi berilmasa 14 kun qo'yiladi.
+3. Restoran kodi, admin logini va parolini restoran egasiga bering. U o'z planshet/kassasida **"Qurilmani faollashtirish"** qiladi, so'ng `/admin` da xodimlar, stollar, menyu va omborni kiritadi.
+4. Obunani shu bo'limda boshqarasiz: `trial` → `active` (to'lovdan keyin), `expired`, `suspended`, tugash sanalari, `is_active`. Obuna tugasa restoranning barcha xodimlari tizimdan chiqariladi.
+
+Platforma egasi xodim qo'shsa, **restoranni tanlashi shart**. Menyu, stol, ombor kabi restoran ma'lumotlarini esa restoran admini kiritadi (platforma egasi ularni ko'radi va tahrirlaydi).
+
+Restoran admini `/admin` ga `restoran-kodi/login` ko'rinishida kiradi (masalan `ziyofat/admin`); SPA orqali kirgan admin `/admin` ga qayta login qilmasdan o'tadi. Xodim qo'shganda **rol** huquqni belgilaydi: faqat `admin` roli restoran admini hisoblanadi; rol yoki parol o'zgarsa, xodimning eski sessiyalari yopiladi.
+
+**Demo:** seed skriptidan keyin "Qurilmani faollashtirish" (restoran kodi `ziyofat`, `admin` / `admin123`), so'ng xodimlar faqat login va parol bilan kiradi.
+
+> Ochiq ro'yxatdan o'tish kerak bo'lsa (masalan, SaaS sifatida), `.env` ga `ALLOW_PUBLIC_REGISTRATION=true` yozing — login sahifasida "Ro'yxatdan o'ting" havolasi paydo bo'ladi.
 
 ## Qurilmalar va kirish xavfsizligi
 
@@ -240,7 +252,8 @@ Barcha endpointlar `/docs` (Swagger UI) orqali interaktiv ko'rinadi. Qisqacha xa
 |---|---|---|---|
 | POST | `/auth/login/` | Login: qurilmadan (`X-Device-Token`) login+parol; yoki admin restoran kodi bilan | Ochiq |
 | POST | `/auth/refresh/` | Access tokenni yangilash | Refresh token |
-| POST | `/auth/register-restaurant` | Yangi restoran + birinchi admin (trial) + shu qurilmani faollashtirish | Ochiq |
+| POST | `/auth/register-restaurant` | Yangi restoran + birinchi admin (trial) + shu qurilmani faollashtirish | Faqat `ALLOW_PUBLIC_REGISTRATION=true` bo'lsa |
+| GET | `/auth/public-config` | Ochiq sozlamalar (ro'yxatdan o'tish yoqilganmi) | Ochiq |
 | POST | `/auth/device/activate` | Qurilmani restoranga faollashtirish, `device_token` qaytaradi | Restoran admini login/paroli |
 | GET | `/auth/device/info` | Qurilma va restoran nomi (`X-Device-Token`) | Qurilma |
 | POST | `/auth/logout` | Chiqish: access va (body'da berilsa) refresh token bekor qilinadi | Login qilingan |
