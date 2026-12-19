@@ -1,25 +1,29 @@
 """
-Ziyofat Day uchun test (demo) ma'lumotlar: bir nechta to'liq to'ldirilgan restoran.
+Ziyofat Day uchun test (demo) ma'lumotlar: to'liq to'ldirilgan namunaviy restoran.
 
-Har bir restoranda: ega va menejer, ofitsiant/oshxona/kassirlar, stollar, menyu
+Restoranda: ega va menejer, ofitsiant/oshxona/kassirlar, stollar, menyu
 (retsept, variantlar), ombor (kirim va sarf harakatlari bilan), oxirgi kunlardagi
 yopilgan va to'langan buyurtmalar tarixi (hisobotlar uchun) hamda hozir faol
 buyurtmalar (ochiq, oshxonada, tayyor).
 
 Ishlatish:
-    uv run python scripts/seed_data.py            # yangi restoranlarni QO'SHADI, mavjudlariga tegmaydi
+    uv run python scripts/seed_data.py            # restoran yo'q bo'lsa QO'SHADI, mavjudiga tegmaydi
     uv run python scripts/seed_data.py --wipe     # DIQQAT: barcha restoranlarni o'chirib, qaytadan yaratadi
 
-Odatiy rejimda kodi bazada allaqachon bor restoran o'tkazib yuboriladi, shuning uchun
+Odatiy rejimda bazada allaqachon bor restoran o'tkazib yuboriladi, shuning uchun
 skriptni qayta ishga tushirish xavfsiz. --wipe platforma egasi hisob(lar)idan
 boshqa hamma narsani (restoranlar, xodimlar, qurilmalar, buyurtmalar) o'chiradi.
 
-Parollar: <login>123 (masalan admin -> admin123). Har restoranda "admin" (ega) va
-"menejer" (admin) bor - login restoran ichida yagona, kirishda restoran kodi beriladi.
+Taom rasmlari (scripts/seed_images, mualliflari CREDITS.md da) "ziyofat" restoraniga
+biriktiriladi; rasmi yo'q taomlarga skript har ishga tushganda qo'shadi.
+
+Parollar: <login>123 (masalan admin -> admin123). "admin" - ega, "menejer" - admin;
+kirishda restoran kodi (ziyofat) beriladi.
 """
 
 import argparse
 import random
+import shutil
 import sys
 from collections import defaultdict
 from datetime import datetime, timedelta
@@ -29,6 +33,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from sqlalchemy import event, select, text
 
+from app.config import settings
 from app.constants import NON_KITCHEN_STATIONS
 from app.database import SessionLocal
 from app.models import (
@@ -36,6 +41,7 @@ from app.models import (
     DiningTable,
     Ingredient,
     IngredientStock,
+    Media,
     MenuCategory,
     MenuIngredient,
     MenuItem,
@@ -91,55 +97,6 @@ RESTAURANTS = [
         "cashiers": [("shahnoza", "Shahnoza", "Rashidova"), ("otabek", "Otabek", "Yo'ldoshev")],
         "history_days": 45,
         "orders_per_day": (4, 9),
-    },
-    {
-        "code": "lazzat",
-        "name": "Lazzat Fast-Food",
-        "phone": "+998935557711",
-        "subscription": ("trial", 10),
-        "categories": ["Fast-food", "Salatlar", "Ichimliklar", "Shirinliklar"],
-        "price_factor": 0.9,
-        "tables": [("1", 2), ("2", 2), ("3", 4), ("4", 4), ("5", 4), ("6", 6)],
-        "owner": ("Jasur", "Raximov"),
-        "manager": ("Nilufar", "Saidova"),
-        "waiters": [("sherzod", "Sherzod", "Olimov"), ("madina", "Madina", "Haydarova")],
-        "kitchen": [("rustam", "Rustam", "Mirzayev")],
-        "cashiers": [("gulnora", "Gulnora", "Abdullayeva")],
-        "history_days": 12,
-        "orders_per_day": (6, 12),
-    },
-    {
-        "code": "bahor",
-        "name": "Bahor Choyxonasi",
-        "phone": "+998977001020",
-        "subscription": ("active", 90),
-        "categories": ["Sho'rvalar", "Issiq taomlar", "Salatlar", "Ichimliklar"],
-        "price_factor": 0.85,
-        "tables": [("1", 4), ("2", 4), ("3", 6), ("4", 6), ("5", 8), ("6", 8), ("7", 10), ("8", 4)],
-        "owner": ("Baxtiyor", "Usmonov"),
-        "manager": ("Zarina", "Tursunova"),
-        "waiters": [("farrux", "Farrux", "Qodirov"), ("sevara", "Sevara", "Ismoilova")],
-        "kitchen": [("ulug'bek", "Ulug'bek", "Hamidov"), ("lola", "Lola", "Karimova")],
-        "cashiers": [("anvar", "Anvar", "Sobirov")],
-        "history_days": 30,
-        "orders_per_day": (3, 7),
-    },
-    {
-        # Obunasi tugagan restoran: kirish rad etilishini sinash uchun
-        "code": "oqsaroy",
-        "name": "Oqsaroy Restorani",
-        "phone": "+998909998877",
-        "subscription": ("expired", -3),
-        "categories": [c for c, _ in ALL_CATEGORIES],
-        "price_factor": 1.3,
-        "tables": [("1", 4), ("2", 4), ("3", 6), ("4", 6), ("5", 10), ("6", 12)],
-        "owner": ("Davron", "Nematov"),
-        "manager": ("Shaxlo", "Rahimova"),
-        "waiters": [("akmal", "Akmal", "Jo'rayev")],
-        "kitchen": [("hasan", "Hasan", "Valiyev")],
-        "cashiers": [("dilshod", "Dilshod", "Bakirov")],
-        "history_days": 20,
-        "orders_per_day": (2, 5),
     },
 ]
 
@@ -913,6 +870,44 @@ def print_summary(info):
         print(f"    {labels[role]:10s}: {', '.join(u.username for u in group)}")
 
 
+# ---------------------------------------------------------------------------
+# Taom rasmlari (faqat bitta namunaviy restoran uchun)
+# ---------------------------------------------------------------------------
+IMAGES_DIR = Path(__file__).resolve().parent / "seed_images"
+PHOTO_RESTAURANT = "ziyofat"
+
+
+def _image_slug(name: str) -> str:
+    table = str.maketrans({"'": "", "(": "", ")": "", " ": "-"})
+    return name.lower().translate(table).replace("--", "-")
+
+
+def attach_dish_images(db) -> int:
+    """Rasmi yo'q taomlarga scripts/seed_images/<slug>.jpg ni biriktiradi."""
+    restaurant = db.scalar(select(Restaurant).where(Restaurant.code == PHOTO_RESTAURANT))
+    if restaurant is None:
+        return 0
+    media_dir = Path(settings.MEDIA_PATH)
+    media_dir.mkdir(parents=True, exist_ok=True)
+    items = db.scalars(
+        select(MenuItem).where(MenuItem.restaurant_id == restaurant.id, MenuItem.img_id.is_(None))
+    )
+    attached = 0
+    for item in items:
+        src = IMAGES_DIR / f"{_image_slug(item.name)}.jpg"
+        if not src.exists():
+            continue
+        target = f"menu-{restaurant.code}-{src.name}"
+        shutil.copyfile(src, media_dir / target)
+        media = Media(url=f"/static/{target}")
+        db.add(media)
+        db.flush()
+        item.img_id = media.id
+        attached += 1
+    db.commit()
+    return attached
+
+
 def main():
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
@@ -949,6 +944,10 @@ def main():
             info = seed_one(db, spec)
             db.commit()
             created.append(info)
+
+        photos = attach_dish_images(db)
+        if photos:
+            print(f"Taom rasmlari biriktirildi: {photos} ta ({PHOTO_RESTAURANT}).")
 
         if not created:
             print("Yangi restoran qo'shilmadi.")

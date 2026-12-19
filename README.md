@@ -181,31 +181,28 @@ Asosiy jadvallar: `users`, `dining_table`, `menu_category`, `menu_item`, `menu_i
 
 ## Demo ma'lumotlar bilan to'ldirish (seed)
 
-`scripts/seed_data.py` bir nechta to'liq to'ldirilgan test restoranini qo'shadi:
+`scripts/seed_data.py` to'liq to'ldirilgan bitta namunaviy restoran (`ziyofat`) qo'shadi; taomlarning hammasi rasmli:
 
 ```bash
-uv run python scripts/seed_data.py          # yangi restoranlarni qo'shadi, mavjudlariga tegmaydi
+uv run python scripts/seed_data.py          # restoran yo'q bo'lsa qo'shadi, mavjudiga tegmaydi
 uv run python scripts/seed_data.py --wipe   # DIQQAT: barcha restoranlarni o'chirib, qaytadan yaratadi
 ```
 
-Odatiy rejimda kodi bazada bor restoran o'tkazib yuboriladi, shuning uchun skriptni qayta ishga tushirish xavfsiz. `--wipe` platforma egasi hisob(lar)idan boshqa hamma narsani (restoranlar, xodimlar, qurilmalar, buyurtmalar) o'chiradi va tasdiq so'raydi (`--yes` bilan so'ramaydi). Production bazada `--wipe` ni hech qachon ishlatmang.
+Odatiy rejimda restoran bazada bo'lsa o'tkazib yuboriladi (faqat rasmi yo'q taomlarga rasm qo'shiladi), shuning uchun skriptni qayta ishga tushirish xavfsiz. `--wipe` platforma egasi hisob(lar)idan boshqa hamma narsani (restoranlar, xodimlar, qurilmalar, buyurtmalar) o'chiradi va tasdiq so'raydi (`--yes` bilan so'ramaydi). Production bazada `--wipe` ni hech qachon ishlatmang.
 
 | Kod | Restoran | Obuna | Menyu | Xodimlar (ofitsiant / oshxona / kassir) |
 |---|---|---|---|---|
 | `ziyofat` | Ziyofat Milliy Taomlar | faol, 1 yil | 24 taom, 6 kategoriya | aziz, malika, javlon / botir, dilnoza / shahnoza, otabek |
-| `lazzat` | Lazzat Fast-Food | trial, 10 kun | 14 taom (fast-food, salat, ichimlik, shirinlik) | sherzod, madina / rustam / gulnora |
-| `bahor` | Bahor Choyxonasi | faol, 3 oy | 17 taom (sho'rva, issiq taom, salat, ichimlik) | farrux, sevara / ulug'bek, lola / anvar |
-| `oqsaroy` | Oqsaroy Restorani | **muddati tugagan** — kirish rad etilishini sinash uchun | 24 taom | akmal / hasan / dilshod |
 
-Har restoranda:
+Restoranda:
 
-- `admin` — restoran egasi, `menejer` — admin. Login restoran ichida yagona, shuning uchun har restoranda ular bor; kirishda restoran kodi beriladi. Parol: `<login>123` (masalan `admin` / `admin123`).
+- `admin` — restoran egasi, `menejer` — admin; kirishda restoran kodi (`ziyofat`) beriladi. Parol: `<login>123` (masalan `admin` / `admin123`).
 - Stollar (biri rezerv), retseptli menyu va variantlar, ombor (kirim va kunlik sarf harakatlari; `Pishloq` va `Limon` minimal qoldiqdan past).
-- Oxirgi 12–45 kunlik yopilgan va to'langan buyurtmalar (ba'zilari aralash to'lov bilan) — daromad/foyda hisoboti uchun.
+- Oxirgi 45 kunlik yopilgan va to'langan buyurtmalar (ba'zilari aralash to'lov bilan) — daromad/foyda hisoboti uchun.
 - Hozir faol buyurtmalar: oshxonada (yangi, pishmoqda, tayyor ichimlik), qisman to'langan, oshxonaga hali yuborilmagan ochiq buyurtma.
 - Uzoq vaqt kirmagan bitta ofitsiant ("Xodimlar faolligi" hisobotida sariq) va kirishlar jurnali.
 
-Ma'lumotlar har safar bir xil chiqadi (tasodifiy generator restoran kodi bilan boshlanadi).
+Ma'lumotlar har safar bir xil chiqadi (tasodifiy generator restoran kodi bilan boshlanadi). Rasmlar `scripts/seed_images/` da, mualliflari va litsenziyalari `CREDITS.md` da.
 
 ## Restoran qo'shish (faqat platforma egasi)
 
