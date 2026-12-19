@@ -41,6 +41,7 @@ from .views import (
     UserAdminView,
 )
 
+# common/base.html - ikkala panel uchun (tashqi shriftsiz); FileSystemLoader ro'yxat qabul qiladi
 TEMPLATES = Path(__file__).parent / "templates"
 
 # Restoran egasi va adminlari: menyu, xodimlar, ombor, buyurtmalar, qurilmalar
@@ -49,7 +50,7 @@ admin = Admin(
     title="ZIYOFAT ADMIN",
     base_url="/admin",
     route_name="admin",
-    templates_dir=str(TEMPLATES / "restaurant"),
+    templates_dir=[str(TEMPLATES / "restaurant"), str(TEMPLATES / "common")],
     auth_provider=RestaurantAuthProvider(login_path="/login", logout_path="/logout"),
 )
 
@@ -74,7 +75,7 @@ platform_admin = Admin(
     title="ZIYOFAT PLATFORMA",
     base_url=settings.PLATFORM_ADMIN_PATH,
     route_name="platform",
-    templates_dir=str(TEMPLATES / "platform"),
+    templates_dir=[str(TEMPLATES / "common")],
     auth_provider=PlatformAuthProvider(login_path="/login", logout_path="/logout"),
 )
 

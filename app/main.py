@@ -2,6 +2,7 @@ import os
 from pathlib import Path
 
 from fastapi import FastAPI
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
@@ -18,6 +19,10 @@ from app.routers import (
 )
 
 app = FastAPI(title="ZIYOFAT-DAY")
+
+# CSS/JS/JSON'ni siqib yuboradi: admin paneldagi tabler.css (~520 KB), DataTables
+# (~350 KB), remixicon.css (~120 KB) tarmoq orqali 4-8 marta kichikroq boradi.
+app.add_middleware(GZipMiddleware, minimum_size=1024)
 
 # Frontend (index.html, JS, CSS) har safar server bilan tekshiriladi: fayl
 # o'zgarmagan bo'lsa brauzer 304 oladi va keshdagisini ishlatadi, o'zgargan bo'lsa
