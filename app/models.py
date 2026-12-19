@@ -63,6 +63,14 @@ class User(BaseModel):
             unique=True,
             postgresql_where=text("role = 'owner' AND is_deleted = false"),
         ),
+        # Platforma egalari (restaurant_id NULL) orasida login yagona. UNIQUE
+        # (restaurant_id, username) NULL'larni teng deb hisoblamaydi, shuning uchun alohida.
+        Index(
+            "uq_platform_owner_username",
+            "username",
+            unique=True,
+            postgresql_where=text("restaurant_id IS NULL"),
+        ),
     )
 
     # NULL faqat platforma egasi (is_platform_owner) uchun - u hech qaysi restoranga tegishli emas

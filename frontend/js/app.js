@@ -101,7 +101,7 @@ async function renderDashboard() {
                 </button>
                 <h2>Platforma boshqaruvi</h2>
                 <p style="color: var(--text-muted); margin-top: 12px;">Restoranlar va obunalarni boshqarish uchun admin panelga o'ting.</p>
-                <p style="margin-top: 20px;"><a href="${API_BASE}/admin/" style="color: var(--c-primary);">Admin Panelga o'ting</a></p>
+                <p style="margin-top: 20px;"><a href="${API_BASE}${escapeHtml(store.user.admin_url || '/admin/')}" style="color: var(--c-primary);">Admin Panelga o'ting</a></p>
             </div>
         `;
         container.querySelector('#logout-btn-top').addEventListener('click', () => {

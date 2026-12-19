@@ -144,7 +144,8 @@ Bu skript backendni `http://127.0.0.1:8000` da, frontendni esa (static server or
 
 Ishga tushgach:
 - API hujjatlari: `http://127.0.0.1:8000/docs`
-- Admin panel: `http://127.0.0.1:8000/admin`
+- Restoran admin paneli: `http://127.0.0.1:8000/admin`
+- Platforma paneli: `http://127.0.0.1:8000<PLATFORM_ADMIN_PATH>` (`.env` dagi maxfiy manzil)
 
 ## Muhit o'zgaruvchilari (.env)
 
@@ -154,6 +155,7 @@ Ishga tushgach:
 | `DEBUG` | Debug rejimi | `true` / `false` |
 | `SECRET_KEY` | JWT imzolash uchun maxfiy kalit (production'da uzun, tasodifiy qiymat bo'lishi shart) | `openssl rand -hex 32` bilan generatsiya qiling |
 | `DB_USER` / `DB_PASSWORD` / `DB_HOST` / `DB_PORT` / `DB_NAME` | PostgreSQL ulanish ma'lumotlari | `postgres` / `***` / `localhost` / `5432` / `ziyofat_day` |
+| `PLATFORM_ADMIN_PATH` | Platforma egasining admin paneli manzili. Hech qayerda ko'rsatilmaydi — o'zingiz tanlagan, taxmin qilib bo'lmaydigan yo'l qo'ying (parolning o'rnini bosmaydi) | `/arif_7f3k9q` (standart: `/platform`) |
 | `ALLOW_PUBLIC_REGISTRATION` | Har kim `/register` orqali restoran ocha oladimi (ixtiyoriy) | `false` (standart) |
 
 `app/config.py` da qo'shimcha standart qiymatlar mavjud: `ACCESS_TOKEN_EXPIRE_MINUTES=30`, `REFRESH_TOKEN_EXPIRE_DAYS=7`, `ALGORITHM=HS256`.
@@ -211,18 +213,18 @@ Yangi restoranlarni **faqat platforma egasi** qo'shadi — istalgan odam o'zi re
    uv run python scripts/create_platform_owner.py <login> <parol>
    ```
 
-2. `/admin` ga shu login bilan kiring (restoran kodisiz) → **Restaurant** → **New**. Formada restoran nomi, kodi (`coffee-lux` kabi), obuna holati va **restoran egasi** (login, parol, ism) kiritiladi. Saqlanganda restoran va egasining hisobi birga yaratiladi; `trial` uchun tugash sanasi berilmasa 14 kun qo'yiladi.
+2. Platforma paneliga (`.env` dagi `PLATFORM_ADMIN_PATH`, masalan `/arif_7f3k9q`) shu login bilan kiring → **Restaurant** → **New**. Formada restoran nomi, kodi (`coffee-lux` kabi), obuna holati va **restoran egasi** (login, parol, ism) kiritiladi. Saqlanganda restoran va egasining hisobi birga yaratiladi; `trial` uchun tugash sanasi berilmasa 14 kun qo'yiladi.
 3. Restoran kodi, login va parolni restoran egasiga bering. U o'z planshet/kassasida **"Qurilmani faollashtirish"** qiladi, so'ng `/admin` da menejer(admin)lar, xodimlar, stollar, menyu va omborni kiritadi.
 4. Obunani shu bo'limda boshqarasiz: `trial` → `active` (to'lovdan keyin), `expired`, `suspended`, tugash sanalari, `is_active`. Obuna tugasa restoranning barcha xodimlari tizimdan chiqariladi.
 
-Platforma egasi `/admin` da faqat ikki bo'limni ko'radi:
+Platforma panelida faqat ikki bo'lim bor (platforma egasi `/admin` ga kira olmaydi, restoran egalari esa platforma paneliga):
 
 - **Restaurant** — restoranlar, obuna holati va muddatlari;
 - **Users** — faqat **restoran egalari** (yangi ega qo'shish — restoranni tanlash shart, parolini tiklash, bloklash; har restoranda bitta ega bo'ladi, almashtirish uchun eskisini "o'chirilgan" deb belgilang).
 
 Restoranning ichki ma'lumotlari — buyurtmalar, to'lovlar, menyu, ombor, ofitsiant/oshxona/kassirlar, qurilmalar, kirishlar jurnali — platforma egasiga umuman ko'rinmaydi va uni faqat o'sha restoran admini boshqaradi.
 
-Restoran egasi va admin `/admin` ga `restoran-kodi/login` ko'rinishida kiradi (masalan `ziyofat/admin`); SPA orqali kirganlar `/admin` ga qayta login qilmasdan o'tadi. Kim nimani boshqarishi — [Foydalanuvchi rollari](#foydalanuvchi-rollari) bo'limida.
+Restoran egasi va admin `/admin` login formasida **restoran kodi**, login va parolni kiritadi. SPA orqali kirganlar o'z paneliga qayta login qilmasdan o'tadi (platforma egasi — platforma paneliga, restoran egasi/admini — `/admin` ga). Kim nimani boshqarishi — [Foydalanuvchi rollari](#foydalanuvchi-rollari) bo'limida.
 
 **Demo:** seed skriptidan keyin "Qurilmani faollashtirish" (restoran kodi `ziyofat`, `admin` / `admin123`), so'ng xodimlar faqat login va parol bilan kiradi.
 

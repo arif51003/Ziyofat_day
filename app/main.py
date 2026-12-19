@@ -2,11 +2,11 @@ import os
 from pathlib import Path
 
 from fastapi import FastAPI
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 # from app.middleware.dbmiddleware import DBSessionMiddleware
-from app.admin.settings import admin
+from app.admin.settings import admin, platform_admin
 from app.config import settings
 from app.routers import (
     cashier_router,
@@ -45,6 +45,7 @@ app.include_router(reports_router)
 
 
 admin.mount_to(app=app)
+platform_admin.mount_to(app=app)
 
 
 # Mount uploaded media. The folder is git-ignored, so create it on startup
@@ -57,6 +58,7 @@ app.mount("/css", FrontendStaticFiles(directory="frontend/css"), name="css")
 app.mount("/js", FrontendStaticFiles(directory="frontend/js"), name="js")
 
 FRONTEND_DIR = Path("frontend").resolve()
+PLATFORM_SEGMENT = settings.PLATFORM_ADMIN_PATH.lstrip("/")
 
 
 # Serve index.html for all non-API routes (SPA support)
@@ -75,7 +77,12 @@ async def serve_frontend(full_path: str):
         "static",
         "reports",
     }
-    if full_path.split("/", 1)[0] in api_prefixes:
+    # Admin panellar /admin/ va /<platforma>/ ga o'rnatilgan (Mount): slash'siz yo'l unga tushmaydi
+    # va shu route'ga keladi - 404 o'rniga panelga yo'naltiramiz.
+    if full_path in ("admin", PLATFORM_SEGMENT):
+        return RedirectResponse(f"/{full_path}/")
+
+    if full_path.split("/", 1)[0] in api_prefixes | {PLATFORM_SEGMENT}:
         return JSONResponse({"detail": "Not found"}, status_code=404)
 
     # Resolve against FRONTEND_DIR and confirm the result is still inside it,

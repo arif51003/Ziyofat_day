@@ -80,7 +80,7 @@ export const store = {
             }).catch(() => {});
         }
         if (this.user?.is_admin || this.user?.is_platform_owner) {
-            fetch(`${API_BASE}/admin/logout`, { credentials: 'include' }).catch(() => {});
+            fetch(`${API_BASE}${this.user.admin_url || '/admin/'}logout`, { credentials: 'include' }).catch(() => {});
         }
         this.token = null;
         this.refreshToken = null;

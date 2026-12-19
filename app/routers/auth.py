@@ -7,6 +7,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import joinedload
 
+from app.admin.auth import PLATFORM_COOKIE, RESTAURANT_COOKIE
 from app.config import settings
 from app.database import db_dep
 from app.dependencies import admin_user
@@ -79,6 +80,8 @@ def _user_out(user: User) -> dict:
         "is_admin": user.is_admin,
         "is_platform_owner": user.is_platform_owner,
         "restaurant": _restaurant_out(user.restaurant),
+        # Maxfiy platforma paneli manzili faqat platforma egasining o'ziga beriladi
+        "admin_url": f"{settings.PLATFORM_ADMIN_PATH}/" if user.is_platform_owner else "/admin/",
     }
 
 
@@ -99,16 +102,23 @@ def issue_tokens(user: User, device: Device | None) -> tuple[str, str]:
 
 
 def set_admin_cookie(request: Request, response: Response, user: User, access_token: str):
-    if user.is_admin or user.is_platform_owner:
-        # SPA orqali kirgan admin /admin panelga qayta login qilmasdan o'tadi
-        response.set_cookie(
-            key="access_token",
-            value=access_token,
-            httponly=True,
-            max_age=settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
-            secure=request.url.scheme == "https",
-            samesite="lax",
-        )
+    """SPA orqali kirgan boshqaruvchi o'z admin paneliga qayta login qilmasdan o'tadi:
+    platforma egasi - maxfiy platforma paneliga, restoran egasi/admini - /admin ga."""
+    if user.is_platform_owner:
+        key, path = PLATFORM_COOKIE, settings.PLATFORM_ADMIN_PATH
+    elif user.is_admin:
+        key, path = RESTAURANT_COOKIE, "/"
+    else:
+        return
+    response.set_cookie(
+        key=key,
+        value=access_token,
+        httponly=True,
+        max_age=settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
+        path=path,
+        secure=request.url.scheme == "https",
+        samesite="lax",
+    )
 
 
 def _create_device(db, restaurant: Restaurant, admin: User, name: str) -> tuple[Device, str]:
@@ -128,13 +138,13 @@ def _create_device(db, restaurant: Restaurant, admin: User, name: str) -> tuple[
 
 
 @router.get("/public-config")
-async def public_config():
+def public_config():
     """Login sahifasi uchun ochiq sozlamalar."""
     return {"allow_registration": settings.ALLOW_PUBLIC_REGISTRATION}
 
 
 @router.post("/device/activate", status_code=201)
-async def activate_device(
+def activate_device(
     request: Request,
     db: db_dep,
     restaurant_code: str = Form(...),
@@ -182,7 +192,7 @@ async def activate_device(
 
 
 @router.get("/device/info")
-async def device_info(request: Request, db: db_dep):
+def device_info(request: Request, db: db_dep):
     """Login ekranida restoran nomini ko'rsatish va qurilma hali faolligini tekshirish uchun."""
     device = device_from_request(db, request)
     if not device:
@@ -191,7 +201,7 @@ async def device_info(request: Request, db: db_dep):
 
 
 @router.post("/login/")
-async def login(
+def login(
     request: Request,
     response: Response,
     db: db_dep,
@@ -254,7 +264,7 @@ async def login(
 
 
 @router.post("/register-restaurant", status_code=201)
-async def register_restaurant(
+def register_restaurant(
     request: Request,
     db: db_dep,
     restaurant_name: str = Form(...),
@@ -348,7 +358,7 @@ async def register_restaurant(
 
 
 @router.post("/refresh/")
-async def refresh(db: db_dep, data: RefreshTokenRequest):
+def refresh(db: db_dep, data: RefreshTokenRequest):
     decoded_data = decode_jwt_token(data.refresh_token, expected_type="refresh")
 
     if is_token_blacklisted(db, data.refresh_token):
@@ -380,7 +390,7 @@ class LogoutRequest(BaseModel):
 
 
 @router.post("/logout", status_code=200)
-async def logout(
+def logout(
     session: db_dep,
     response: Response,
     data: LogoutRequest | None = None,
@@ -401,13 +411,14 @@ async def logout(
             pass  # muddati o'tgan/noto'g'ri refresh token - baribir ishlamaydi
 
     session.commit()
-    response.delete_cookie("access_token")
+    response.delete_cookie(RESTAURANT_COOKIE)
+    response.delete_cookie(PLATFORM_COOKIE, path=settings.PLATFORM_ADMIN_PATH)
 
     return {"detail": "Logout successfully"}
 
 
 @router.post("/user-create", status_code=201)
-async def create_user(
+def create_user(
     db: db_dep,
     admin: admin_user,
     username: str = Form(...),

@@ -11,6 +11,7 @@ function userFromResponse(u) {
         is_admin: u.is_admin,
         is_platform_owner: u.is_platform_owner,
         restaurant: u.restaurant,
+        admin_url: u.admin_url,
     };
 }
 

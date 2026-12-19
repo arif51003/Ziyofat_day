@@ -25,12 +25,12 @@ def _to_profile_response(user) -> UserProfileResponse:
 
 
 @router.get("/profile/", response_model=UserProfileResponse)
-async def me(current_user: current_user):
+def me(current_user: current_user):
     return _to_profile_response(current_user)
 
 
 @router.patch("/profile/update", response_model=UserProfileResponse)
-async def update_me(
+def update_me(
     session: db_dep,
     current_user: current_user,
     first_name: str | None = Form(None),
@@ -43,7 +43,7 @@ async def update_me(
         current_user.last_name = last_name
 
     if avatar:
-        media = save_image(session, avatar.filename, await avatar.read())
+        media = save_image(session, avatar.filename, avatar.file.read())
         current_user.avatar_id = media.id
 
     session.commit()
@@ -58,7 +58,7 @@ class ChangePasswordRequest(BaseModel):
 
 
 @router.post("/change-password")
-async def change_password(
+def change_password(
     request: Request,
     response: Response,
     session: db_dep,
