@@ -368,12 +368,14 @@ select.input-field, select.input { appearance: none; padding-right: 36px;
 }
 .login-hero {
     position: relative;
-    background: radial-gradient(120% 90% at 20% 10%, #5a2d14, #2a1d14 60%, #1a120c);
+    background: #2a1d14 url('/img/login-hero.jpg') center / cover no-repeat;
     color: #fff;
     display: flex; flex-direction: column; justify-content: flex-end;
     padding: 48px;
 }
-.login-hero::before { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(20, 12, 6, 0.15) 30%, rgba(20, 12, 6, 0.82)); }
+.login-hero::before { content: ''; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(20, 12, 6, 0.35) 0%, rgba(20, 12, 6, 0.05) 30%, rgba(20, 12, 6, 0.55) 62%, rgba(20, 12, 6, 0.9)); }
+.login-hero .photo-credit { position: absolute; right: 14px; bottom: 10px; font-size: 0.72rem; color: rgba(255, 255, 255, 0.6); }
+.login-hero .photo-credit a { color: inherit; }
 .login-hero > * { position: relative; }
 .login-hero h2 { font-size: 2.2rem; margin-bottom: 10px; }
 .login-hero p { color: rgba(255, 255, 255, 0.82); max-width: 440px; font-size: 1.05rem; }

@@ -48,6 +48,7 @@ _RESERVED = {
     "reports",
     "css",
     "js",
+    "img",
 }
 if settings.PLATFORM_ADMIN_PATH[1:] in _RESERVED or "/" in settings.PLATFORM_ADMIN_PATH[1:]:
     raise ValueError(

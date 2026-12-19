@@ -61,6 +61,7 @@ app.mount("/static", StaticFiles(directory=settings.MEDIA_PATH), name="uploads")
 # Serve frontend assets
 app.mount("/css", FrontendStaticFiles(directory="frontend/css"), name="css")
 app.mount("/js", FrontendStaticFiles(directory="frontend/js"), name="js")
+app.mount("/img", FrontendStaticFiles(directory="frontend/img"), name="img")
 
 FRONTEND_DIR = Path("frontend").resolve()
 PLATFORM_SEGMENT = settings.PLATFORM_ADMIN_PATH.lstrip("/")
@@ -81,6 +82,7 @@ async def serve_frontend(full_path: str):
         "admin",
         "static",
         "reports",
+        "img",
     }
     # Admin panellar /admin/ va /<platforma>/ ga o'rnatilgan (Mount): slash'siz yo'l unga tushmaydi
     # va shu route'ga keladi - 404 o'rniga panelga yo'naltiramiz.
