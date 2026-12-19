@@ -1,47 +1,46 @@
 import { store, showToast } from '../store.js';
 import { apiCall } from '../api.js';
+import { authHero } from '../ui.js';
 
 export default function renderRegister() {
     const container = document.createElement('div');
     container.className = 'login-view';
 
     container.innerHTML = `
-        <div class="login-card glass">
-            <div class="brand-icon">
-                <i class="ri-restaurant-2-fill"></i>
-            </div>
+        ${authHero()}
+        <div class="login-panel"><div class="login-card">
             <h1 class="login-title">Restoranni ro'yxatdan o'tkazish</h1>
             <p class="login-subtitle">14 kunlik bepul sinov muddati bilan boshlang</p>
 
             <form id="register-form">
-                <div class="input-group" style="text-align: left;">
+                <div class="input-group">
                     <label class="input-label">Restoran nomi</label>
                     <input type="text" id="restaurant_name" class="input-field" placeholder="Masalan: Coffee Lux" required>
                 </div>
 
-                <div class="input-group" style="text-align: left;">
+                <div class="input-group">
                     <label class="input-label">Restoran kodi (qurilmalarni faollashtirish uchun)</label>
                     <input type="text" id="restaurant_code" class="input-field" placeholder="masalan: coffee-lux" autocapitalize="off" required>
                 </div>
 
-                <div class="input-group" style="text-align: left;">
+                <div class="input-group">
                     <label class="input-label">Telefon (ixtiyoriy)</label>
                     <input type="text" id="phone" class="input-field" placeholder="+998 90 123 45 67">
                 </div>
 
-                <hr style="border-color: var(--c-border); margin: 20px 0;">
+                <hr>
 
-                <div class="input-group" style="text-align: left;">
+                <div class="input-group">
                     <label class="input-label">Ismingiz</label>
                     <input type="text" id="first_name" class="input-field" placeholder="Ismingiz">
                 </div>
 
-                <div class="input-group" style="text-align: left;">
-                    <label class="input-label">Admin login (Username)</label>
+                <div class="input-group">
+                    <label class="input-label">Admin login</label>
                     <input type="text" id="username" class="input-field" placeholder="admin" required>
                 </div>
 
-                <div class="input-group" style="text-align: left; margin-bottom: 32px;">
+                <div class="input-group">
                     <label class="input-label">Parol</label>
                     <input type="password" id="password" class="input-field" placeholder="••••••••" required minlength="6">
                 </div>
@@ -51,10 +50,10 @@ export default function renderRegister() {
                 </button>
             </form>
 
-            <p style="margin-top: 20px; text-align: center;">
-                Hisobingiz bormi? <a href="#" id="go-login-link" style="color: var(--c-primary);">Tizimga kirish</a>
+            <p class="login-foot">
+                Hisobingiz bormi? <a href="#" id="go-login-link">Tizimga kirish</a>
             </p>
-        </div>
+        </div></div>
     `;
 
     const form = container.querySelector('#register-form');
@@ -76,7 +75,7 @@ export default function renderRegister() {
         }
 
         submitBtn.disabled = true;
-        submitBtn.innerHTML = '<i class="ri-loader-4-line" style="animation: spin 1s linear infinite;"></i> Yaratilmoqda...';
+        submitBtn.innerHTML = '<i class="ri-loader-4-line spin"></i> Yaratilmoqda...';
 
         try {
             const body = new URLSearchParams();
@@ -98,7 +97,8 @@ export default function renderRegister() {
                     last_name: tokenData.user.last_name,
                     is_admin: tokenData.user.is_admin,
                     is_platform_owner: tokenData.user.is_platform_owner,
-                    restaurant: tokenData.user.restaurant
+                    restaurant: tokenData.user.restaurant,
+                    admin_url: tokenData.user.admin_url,
                 };
                 if (tokenData.device_token) {
                     // Ro'yxatdan o'tilgan qurilma restoranning birinchi faollashtirilgan qurilmasi bo'ladi

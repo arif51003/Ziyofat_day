@@ -1,490 +1,268 @@
 import { apiCall, showToast } from '../api.js';
-import { store, escapeHtml as esc } from '../store.js';
+import { store } from '../store.js';
+import {
+    appBar, confirmDialog, dateTime, emptyState, esc, loading, money, openModal, poll, statusChip, time,
+} from '../ui.js';
+
+const METHODS = [
+    { id: 'cash', label: 'Naqd', icon: 'ri-money-dollar-circle-line' },
+    { id: 'card', label: 'Karta', icon: 'ri-bank-card-line' },
+    { id: 'mixed', label: 'Aralash', icon: 'ri-exchange-funds-line' },
+];
 
 export default async function renderCashier() {
-    const container = document.createElement('div');
-    container.style.cssText = 'display: flex; flex-direction: column; height: 100%; overflow: hidden;';
-    
-    let orders = [];
-    let currentTab = 'unpaid';
+    const page = document.createElement('div');
+    page.className = 'page';
 
-    container.innerHTML = `
-        <header style="display: flex; justify-content: space-between; align-items: center; padding: 16px 24px; border-bottom: 1px solid var(--c-border); background: var(--bg-secondary);">
-            <div>
-                <h1 style="margin: 0; font-size: 1.2rem;">Kassir</h1>
-                <p style="margin: 4px 0 0; color: var(--text-muted); font-size: 0.9rem;">${esc(store.user?.username) || 'User'}</p>
-            </div>
-            <button id="logout-btn-top" style="padding: 8px 16px; background: var(--c-danger-alpha); color: var(--c-danger); border: none; border-radius: 4px; cursor: pointer;">
-                <i class="ri-logout-box-r-line"></i> Chiqish
-            </button>
-        </header>
-        <div style="flex: 1; overflow-y: auto; padding: 24px;">
-        <div style="margin-bottom: 24px; display: flex; justify-content: space-between; align-items: center;">
-            <div>
-                <h2 style="margin-top: 0;">Kassir Terminali</h2>
-                <p style="color: var(--text-muted);">To'lovlarni qabul qilish va chek chiqarish</p>
-            </div>
-            
-            <div style="display: flex; gap: 12px; align-items: center;">
-                <div style="display: flex; background: var(--bg-primary); padding: 4px; border-radius: 8px; border: 1px solid var(--c-border);">
-                    <button class="btn btn-primary" id="tab-unpaid" style="padding: 6px 16px; border-radius: 4px; font-weight: 500;">To'lanmagan</button>
-                    <button class="btn" id="tab-paid" style="padding: 6px 16px; border-radius: 4px; font-weight: 500; background: transparent; border: 1px solid transparent; color: var(--text-muted);">To'langan</button>
-                </div>
-                <div class="input-group" style="margin: 0;">
-                    <input type="text" class="input-field" id="search-input" placeholder="Buyurtma Qidiruv..." style="min-width: 300px;">
-                </div>
-            </div>
-        </div>
-        
-        <div class="cashier-list" id="orders-container">
-            <div class="cashier-row header">
-                <div>ID</div>
-                <div>Stol</div>
-                <div>Jami</div>
-                <div>To'langan</div>
-                <div>Qoldiq</div>
-                <div style="text-align: right;">Amal</div>
-            </div>
-            <div style="text-align: center; padding: 40px; color: var(--text-muted);">
-                <i class="ri-loader-4-line" style="font-size: 32px; animation: spin 1s linear infinite;"></i>
-                <p>Buyurtmalar yuklanmoqda...</p>
-            </div>
-        </div>
+    const state = { tab: 'unpaid', orders: [], query: '', selectedId: null, detail: null, busy: false, modalOpen: false };
 
-        <!-- Payment Modal -->
-        <div id="payment-modal" style="display: none; position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.7); z-index: 1000; justify-content: center; align-items: center;">
-            <div style="background: var(--bg-primary); border-radius: var(--border-radius-lg); padding: 32px; max-width: 450px; width: 90%; box-shadow: 0 20px 60px rgba(0,0,0,0.3);">
-                <h3 style="margin-top: 0;">To'lov Qabul</h3>
-                
-                <div style="background: var(--bg-secondary); padding: 16px; border-radius: var(--border-radius-md); margin-bottom: 24px;">
-                    <div style="font-size: 0.9rem; color: var(--text-muted); margin-bottom: 4px;">Buyurtma #<span id="modal-order-id">-</span> (Stol <span id="modal-table-no">-</span>)</div>
-                    <div style="display: flex; justify-content: space-between; margin-bottom: 8px;">
-                        <span>Jami summa:</span>
-                        <span style="font-weight: 600;" id="modal-total">0</span>
+    page.innerHTML = `
+        ${appBar({ title: 'Kassa', icon: 'ri-bank-card-line' })}
+        <div class="cashier-layout">
+            <section class="cashier-list-pane">
+                <div class="cashier-toolbar">
+                    <div class="segmented">
+                        <button data-tab="unpaid" class="active"><i class="ri-time-line"></i> To'lanmagan <span class="count-badge" id="unpaid-count">0</span></button>
+                        <button data-tab="paid"><i class="ri-check-double-line"></i> Yopilgan</button>
                     </div>
-                    <div style="display: flex; justify-content: space-between; margin-bottom: 8px;">
-                        <span>To'langan:</span>
-                        <span style="font-weight: 600; color: var(--c-success);" id="modal-paid">0</span>
-                    </div>
-                    <div style="display: flex; justify-content: space-between; border-top: 1px solid var(--c-border); padding-top: 8px;">
-                        <span style="font-weight: 600;">Qoldiq:</span>
-                        <span style="font-weight: 600; color: var(--c-primary); font-size: 1.1rem;" id="modal-remaining">0</span>
-                    </div>
+                    <label class="search"><i class="ri-search-line"></i><input class="input" id="search" placeholder="Stol yoki buyurtma raqami"></label>
                 </div>
+                <div class="cashier-cards" id="cards">${loading()}</div>
+            </section>
+            <aside class="bill-pane" id="bill"></aside>
+        </div>`;
 
-                <div class="input-group" style="margin-bottom: 16px;">
-                    <label class="input-label">To'lov summasini kiriting:</label>
-                    <input type="number" id="modal-payment-amount" class="input-field" style="font-size: 1.1rem;" min="0" placeholder="0">
-                </div>
+    const $ = (s) => page.querySelector(s);
 
-                <div class="input-group" style="margin-bottom: 20px;">
-                    <label class="input-label">To'lov usuli:</label>
-                    <select id="modal-payment-method" class="input-field">
-                        <option value="cash">Naqd pul</option>
-                        <option value="card">Karta</option>
-                        <option value="mixed">Aralash</option>
-                    </select>
-                </div>
-
-                <div style="display: flex; gap: 12px; justify-content: flex-end;">
-                    <button class="btn" style="background: transparent; border: 1px solid var(--c-border); flex: 1;" id="modal-cancel-btn">Bekor qilish</button>
-                    <button class="btn btn-primary" style="flex: 1;" id="modal-pay-btn">To'lov qabul</button>
-                </div>
-            </div>
-        </div>
-
-        <!-- Order Details Modal -->
-        <div id="details-modal" style="display: none; position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.7); z-index: 1000; overflow-y: auto;">
-            <div style="background: var(--bg-primary); border-radius: var(--border-radius-lg); padding: 32px; max-width: 500px; width: 90%; box-shadow: 0 20px 60px rgba(0,0,0,0.3); margin: 40px auto;">
-                <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 24px;">
-                    <h3 style="margin: 0;">Buyurtma Tafsiloti</h3>
-                    <button class="btn" style="background: transparent; border: 1px solid var(--c-border);" id="details-close-btn">Yopish</button>
-                </div>
-
-                <div id="details-content" style="max-height: 70vh; overflow-y: auto;"></div>
-            </div>
-        </div>
-        </div>
-    `;
-
-    // Load orders
-    async function loadOrders() {
-        try {
-            const endpoint = currentTab === 'unpaid' ? '/cashier/orders/unpaid' : '/cashier/orders/paid';
-            orders = await apiCall(endpoint, 'GET');
-            renderOrders(orders);
-        } catch (error) {
-            showToast('Buyurtmalar yuklanishida xatolik: ' + error.message, 'error');
-        }
+    async function loadList() {
+        state.orders = await apiCall(state.tab === 'unpaid' ? '/cashier/orders/unpaid' : '/cashier/orders/paid', 'GET');
+        if (state.tab === 'unpaid') $('#unpaid-count').textContent = state.orders.length;
     }
 
-    // Render orders
-    function renderOrders(filteredOrders) {
-        const container = document.querySelector('#orders-container');
-        
-        if (!filteredOrders || filteredOrders.length === 0) {
-            container.innerHTML = `
-                <div style="text-align: center; padding: 40px; color: var(--text-muted);">
-                    <p>Hozircha to'lanmagan buyurtmalar yo'q</p>
-                </div>
-            `;
+    async function loadDetail() {
+        state.detail = state.selectedId ? await apiCall(`/cashier/orders/${state.selectedId}/summary`, 'GET') : null;
+    }
+
+    // ---------------- Ro'yxat ----------------
+    function renderCards() {
+        page.querySelectorAll('.cashier-toolbar .segmented button').forEach(b => b.classList.toggle('active', b.dataset.tab === state.tab));
+        const q = state.query.trim().toLowerCase();
+        const list = state.orders.filter(o => !q || String(o.id).includes(q) || String(o.table_no).toLowerCase().includes(q));
+        const el = $('#cards');
+        if (!list.length) {
+            el.innerHTML = `<div style="grid-column:1/-1">${state.orders.length
+                ? emptyState('ri-search-line', 'Hech narsa topilmadi')
+                : state.tab === 'unpaid'
+                    ? emptyState('ri-cup-line', "To'lanmagan hisob yo'q", 'Ofitsiant buyurtmani oshxonaga yuborgach shu yerda paydo bo\'ladi')
+                    : emptyState('ri-archive-line', "Yopilgan buyurtma yo'q")}</div>`;
             return;
         }
-
-        const rowsHTML = filteredOrders.map(o => `
-            <div class="cashier-row" style="cursor: pointer;" data-order-id="${o.id}">
-                <div style="color: var(--text-muted);">#${o.id}</div>
-                <div style="font-weight: 500;">${esc(o.table_no) || 'N/A'}</div>
-                <div style="font-family: monospace; font-weight: 500;">${o.total_amount.toLocaleString()} so'm</div>
-                <div style="font-family: monospace; color: var(--c-success);">${o.paid_amount.toLocaleString()} so'm</div>
-                <div style="font-family: monospace; color: ${o.remaining_amount > 0 ? 'var(--c-warning)' : 'var(--c-success)'}; font-weight: 600;">${o.remaining_amount.toLocaleString()} so'm</div>
-                <div style="text-align: right;">
-                    ${o.status === 'closed'
-                        ? `<span style="color: var(--c-success); font-weight: 500;"><i class="ri-check-double-line"></i> To'langan</span>`
-                        : o.remaining_amount > 0 
-                            ? `<button class="btn btn-primary" style="padding: 6px 12px;" data-order-id="${o.id}" onclick="event.stopPropagation();">To'lov</button>`
-                            : `<button class="btn btn-success" style="padding: 6px 12px;" onclick="event.stopPropagation();">Yopish</button>`
-                    }
-                </div>
-            </div>
-        `).join('');
-
-        container.innerHTML = `
-            <div class="cashier-row header">
-                <div>ID</div>
-                <div>Stol</div>
-                <div>Jami</div>
-                <div>To'langan</div>
-                <div>Qoldiq</div>
-                <div style="text-align: right;">Amal</div>
-            </div>
-            ${rowsHTML}
-        `;
-
-        // Add event listeners
-        container.querySelectorAll('.btn-primary').forEach(btn => {
-            btn.addEventListener('click', () => {
-                const orderId = parseInt(btn.dataset.orderId);
-                showPaymentModal(orderId);
-            });
-        });
-
-        container.querySelectorAll('.btn-success').forEach(btn => {
-            btn.addEventListener('click', async () => {
-                // Find the order row
-                const row = btn.closest('.cashier-row');
-                const cells = row.querySelectorAll('div');
-                const orderId = parseInt(cells[0].textContent.replace('#', ''));
-                await closeOrder(orderId);
-            });
-        });
-
-        // Row click to show details
-        container.querySelectorAll('.cashier-row:not(.header)').forEach(row => {
-            row.addEventListener('click', () => {
-                const orderId = parseInt(row.dataset.orderId);
-                showDetailsModal(orderId);
-            });
-        });
+        el.innerHTML = list.map(o => {
+            const pct = o.total_amount ? Math.min(100, Math.round((o.paid_amount / o.total_amount) * 100)) : 0;
+            const paid = state.tab === 'paid';
+            return `
+                <button class="bill-card ${state.selectedId === o.id ? 'active' : ''}" data-order="${o.id}">
+                    <div class="bill-card-top">
+                        <span class="bill-card-table"><span class="table-badge">${esc(o.table_no)}</span> Stol ${esc(o.table_no)}</span>
+                        ${paid ? '<span class="chip chip-success"><i class="ri-check-line"></i>Yopilgan</span>'
+                            : o.paid_amount > 0 ? '<span class="chip chip-warning">Qisman</span>'
+                            : '<span class="chip chip-neutral">Kutilmoqda</span>'}
+                    </div>
+                    <div>
+                        <div class="bill-card-amount">${money(paid ? o.total_amount : o.remaining_amount)}</div>
+                        <div class="muted" style="font-size:.82rem">${paid ? 'Jami' : o.paid_amount > 0 ? `qoldiq · jami ${money(o.total_amount)}` : 'to\'lanishi kerak'}</div>
+                    </div>
+                    ${!paid && o.paid_amount > 0 ? `<div class="progress"><div style="width:${pct}%"></div></div>` : ''}
+                    <div class="bill-card-meta"><span>#${o.id}</span><span>${time(o.submitted_at)}</span></div>
+                </button>`;
+        }).join('');
     }
 
-    // Show payment modal
-    function showPaymentModal(orderId) {
-        const order = orders.find(o => o.id === orderId);
-        if (!order) return;
-
-        const modal = document.querySelector('#payment-modal');
-        document.querySelector('#modal-order-id').textContent = order.id;
-        document.querySelector('#modal-table-no').textContent = order.table_no || 'N/A';
-        document.querySelector('#modal-total').textContent = order.total_amount.toLocaleString() + ' so\'m';
-        document.querySelector('#modal-paid').textContent = order.paid_amount.toLocaleString() + ' so\'m';
-        document.querySelector('#modal-remaining').textContent = order.remaining_amount.toLocaleString() + ' so\'m';
-        document.querySelector('#modal-payment-amount').value = order.remaining_amount;
-        document.querySelector('#modal-payment-method').value = 'cash';
-
-        document.querySelector('#modal-cancel-btn').onclick = () => {
-            modal.style.display = 'none';
-        };
-
-        document.querySelector('#modal-pay-btn').onclick = async () => {
-            const amount = parseInt(document.querySelector('#modal-payment-amount').value);
-            const method = document.querySelector('#modal-payment-method').value;
-
-            if (!amount || amount <= 0) {
-                showToast('To\'lov summasini kiriting!', 'error');
-                return;
-            }
-
-            try {
-                await apiCall(`/cashier/orders/${orderId}/pay`, 'POST', {
-                    amount: amount,
-                    method: method
-                });
-                showToast('To\'lov qabul qilindi!', 'success');
-                modal.style.display = 'none';
-                await loadOrders();
-            } catch (error) {
-                showToast('Xatolik: ' + error.message, 'error');
-            }
-        };
-
-        modal.style.display = 'flex';
-    }
-
-    // Show details modal
-    async function showDetailsModal(orderId) {
-        try {
-            const order = await apiCall(`/cashier/orders/${orderId}/summary`, 'GET');
-            const modal = container.querySelector('#details-modal');
-            const content = container.querySelector('#details-content');
-
-            let total = 0;
-            const itemsHTML = order.items.map(item => {
-                const subtotal = item.qty * item.unit_price;
-                total += subtotal;
-                return `
-                    <div style="padding: 12px; background: var(--bg-secondary); border-radius: var(--border-radius-sm); margin-bottom: 8px;">
-                        <div style="display: flex; justify-content: space-between; margin-bottom: 4px;">
-                            <span style="font-weight: 500;">${esc(item.menu_item_name)}${esc(item.variant_name) ? ' - ' + esc(item.variant_name) : ''}</span>
-                            <span style="color: var(--text-muted);">${item.qty}x${item.unit_price}</span>
+    // ---------------- Hisob tafsiloti ----------------
+    function renderBill() {
+        const el = $('#bill');
+        const o = state.detail;
+        if (!o) {
+            el.innerHTML = `<div style="flex:1;display:grid;place-items:center">${emptyState('ri-bill-line', 'Hisob tanlanmagan', 'Chapdan stolni tanlang')}</div>`;
+            return;
+        }
+        const pending = o.items.filter(i => i.status === 'new');
+        const canPay = o.status === 'submitted' && o.remaining_amount > 0;
+        const canClose = o.status === 'submitted' && o.remaining_amount === 0 && !pending.length;
+        el.innerHTML = `
+            <div class="bill-head">
+                <h3><span class="table-badge" style="background:var(--primary);color:#fff">${esc(o.table_no)}</span> Stol ${esc(o.table_no)}</h3>
+                <div class="sub">Buyurtma #${o.id} · ${dateTime(o.submitted_at || o.opened_at)}</div>
+            </div>
+            <div class="bill-items">
+                ${o.items.map(i => `
+                    <div class="bill-line ${i.status === 'new' ? 'pending' : ''}">
+                        <div>
+                            <div class="n">${esc(i.menu_item_name)}${i.variant_name ? ` <span class="muted">· ${esc(i.variant_name)}</span>` : ''}</div>
+                            <div class="q">${i.qty} × ${money(i.unit_price, false)} ${i.status === 'new' ? ' · ' + statusChip('new') : ''}</div>
                         </div>
-                        <div style="text-align: right; font-weight: 600; color: var(--c-primary);">${subtotal} so\'m</div>
-                    </div>
-                `;
-            }).join('');
+                        <div class="s">${money(i.subtotal)}</div>
+                    </div>`).join('')}
+                ${pending.length ? `<p class="muted" style="font-size:.82rem;padding:10px 0"><i class="ri-information-line"></i> Xira taomlar hali oshxonaga yuborilmagan — hisobga kirmaydi.</p>` : ''}
+            </div>
+            <div class="bill-sums">
+                <div class="bill-sum"><span>Jami</span><b>${money(o.total_amount)}</b></div>
+                <div class="bill-sum paid"><span>To'langan</span><b>${money(o.paid_amount)}</b></div>
+                <div class="bill-sum total"><span>${o.status === 'closed' ? 'Yopilgan' : 'Qoldiq'}</span><span>${money(o.status === 'closed' ? o.total_amount : o.remaining_amount)}</span></div>
+            </div>
+            <div class="bill-actions">
+                ${canPay ? `<button class="btn btn-primary btn-lg btn-block" id="pay"><i class="ri-secure-payment-line"></i> To'lov qabul qilish</button>` : ''}
+                ${canClose ? `<button class="btn btn-success btn-lg btn-block" id="close"><i class="ri-check-double-line"></i> Buyurtmani yopish</button>` : ''}
+                ${o.status === 'submitted' && o.remaining_amount === 0 && pending.length ? `<div class="ticket-note-hint"><i class="ri-error-warning-line" style="color:var(--warning)"></i> Yopishdan oldin ofitsiant yangi taomlarni yuborsin yoki o'chirsin</div>` : ''}
+                <button class="btn btn-secondary btn-block" id="print"><i class="ri-printer-line"></i> Chek chiqarish</button>
+            </div>`;
+    }
 
-            content.innerHTML = `
-                <div style="margin-bottom: 20px;">
-                    <div style="display: flex; justify-content: space-between; margin-bottom: 8px;">
-                        <span style="color: var(--text-muted);">Stol:</span>
-                        <span style="font-weight: 600;">${esc(order.table_no)}</span>
-                    </div>
-                    <div style="display: flex; justify-content: space-between; margin-bottom: 8px;">
-                        <span style="color: var(--text-muted);">Waiter:</span>
-                        <span style="font-weight: 600;">ID: ${order.waiter_id}</span>
-                    </div>
+    // ---------------- Amallar ----------------
+    async function run(fn) {
+        if (state.busy) return;
+        state.busy = true;
+        try { await fn(); } catch { /* toast */ } finally { state.busy = false; }
+    }
+
+    async function select(id) {
+        state.selectedId = id;
+        renderCards();
+        await run(async () => { await loadDetail(); renderBill(); });
+    }
+
+    function openPayment() {
+        const o = state.detail;
+        let method = 'cash';
+        state.modalOpen = true;
+        const { el, close } = openModal({
+            title: `<i class="ri-secure-payment-line"></i> To'lov · Stol ${esc(o.table_no)}`,
+            size: 'md',
+            onClose: () => { state.modalOpen = false; },
+            body: `
+                <div class="pay-summary"><span>Qoldiq</span><b>${money(o.remaining_amount)}</b></div>
+                <div class="input-label" style="margin-bottom:8px">To'lov usuli</div>
+                <div class="pay-methods">${METHODS.map(m => `<button class="pay-method ${m.id === method ? 'active' : ''}" data-m="${m.id}"><i class="${m.icon}"></i>${m.label}</button>`).join('')}</div>
+                <div class="input-group">
+                    <label class="input-label">Summa</label>
+                    <input class="input pay-amount" id="p-amount" inputmode="numeric" value="${o.remaining_amount}">
                 </div>
-
-                <h4 style="margin-top: 0;">Buyurtma Itemi:</h4>
-                <div style="margin-bottom: 20px;">
-                    ${itemsHTML}
+                <div class="quick-amounts">
+                    <button class="btn btn-secondary btn-sm" data-amt="${o.remaining_amount}">To'liq</button>
+                    ${o.remaining_amount >= 2000 ? `<button class="btn btn-secondary btn-sm" data-amt="${Math.round(o.remaining_amount / 2)}">Yarmi</button>` : ''}
                 </div>
+                <label style="display:flex;gap:8px;align-items:center;margin-bottom:16px;font-size:.92rem" id="p-close-wrap">
+                    <input type="checkbox" id="p-close" checked style="accent-color:var(--primary);width:18px;height:18px"> To'liq to'langach buyurtmani yopish va stolni bo'shatish
+                </label>
+                <button class="btn btn-primary btn-lg btn-block" id="p-submit"></button>`,
+        });
+        const amountEl = el.querySelector('#p-amount');
+        const amount = () => parseInt(String(amountEl.value).replace(/\D/g, ''), 10) || 0;
+        const refresh = () => {
+            const full = amount() === o.remaining_amount;
+            el.querySelector('#p-close-wrap').style.display = full ? '' : 'none';
+            el.querySelector('#p-submit').innerHTML = `<i class="ri-check-line"></i> ${money(amount())} qabul qilish`;
+        };
+        el.querySelectorAll('[data-m]').forEach(b => b.addEventListener('click', () => {
+            method = b.dataset.m;
+            el.querySelectorAll('[data-m]').forEach(x => x.classList.toggle('active', x === b));
+        }));
+        el.querySelectorAll('[data-amt]').forEach(b => b.addEventListener('click', () => { amountEl.value = b.dataset.amt; refresh(); }));
+        amountEl.addEventListener('input', refresh);
+        amountEl.select();
+        el.querySelector('#p-submit').addEventListener('click', async () => {
+            const value = amount();
+            if (value <= 0) { showToast("Summani kiriting", 'error'); return; }
+            if (value > o.remaining_amount) { showToast(`Ortiqcha: qoldiq ${money(o.remaining_amount)}`, 'error'); return; }
+            const closeAfter = value === o.remaining_amount && el.querySelector('#p-close').checked;
+            await run(async () => {
+                await apiCall(`/cashier/orders/${o.id}/pay`, 'POST', { amount: value, method });
+                close();
+                if (closeAfter) {
+                    try {
+                        await apiCall(`/cashier/orders/${o.id}/close`, 'POST');
+                        showToast(`Stol ${o.table_no}: to'landi va yopildi`, 'success');
+                        state.selectedId = null;
+                    } catch { /* masalan yuborilmagan taom bor - xato ko'rsatilgan */ }
+                } else {
+                    showToast(`${money(value)} qabul qilindi`, 'success');
+                }
+                await Promise.all([loadList(), loadDetail()]);
+                renderCards(); renderBill();
+            });
+        });
+        refresh();
+    }
 
-                <div style="background: var(--bg-secondary); padding: 16px; border-radius: var(--border-radius-md); margin-bottom: 20px;">
-                    <div style="display: flex; justify-content: space-between; margin-bottom: 8px;">
-                        <span>Jami:</span>
-                        <span style="font-weight: 600;">${order.total_amount.toLocaleString()} so\'m</span>
-                    </div>
-                    <div style="display: flex; justify-content: space-between; margin-bottom: 8px;">
-                        <span>To\'langan:</span>
-                        <span style="font-weight: 600; color: var(--c-success);">${order.paid_amount.toLocaleString()} so\'m</span>
-                    </div>
-                    <div style="display: flex; justify-content: space-between; border-top: 1px solid var(--c-border); padding-top: 8px;">
-                        <span style="font-weight: 600;">Qoldiq:</span>
-                        <span style="font-weight: 600; color: ${order.remaining_amount > 0 ? 'var(--c-warning)' : 'var(--c-success)'};">${order.remaining_amount.toLocaleString()} so\'m</span>
-                    </div>
-                </div>
+    async function closeOrder() {
+        const o = state.detail;
+        if (!(await confirmDialog({ title: `Stol ${o.table_no} yopilsinmi?`, text: 'Stol bo\'shatiladi.', confirmText: 'Yopish' }))) return;
+        await run(async () => {
+            await apiCall(`/cashier/orders/${o.id}/close`, 'POST');
+            showToast('Buyurtma yopildi', 'success');
+            state.selectedId = null;
+            await Promise.all([loadList(), loadDetail()]);
+            renderCards(); renderBill();
+        });
+    }
 
-                <div style="display: flex; gap: 12px;">
-                    <button class="btn" style="flex: 1; background: transparent; border: 1px solid var(--c-primary); color: var(--c-primary);" id="details-print-btn">
-                        <i class="ri-printer-line"></i> Chek chiqarish
-                    </button>
-                    ${order.remaining_amount > 0 
-                        ? `<button class="btn btn-primary" style="flex: 1;" class="details-action-btn" id="details-pay-btn">To'lov Qabul</button>`
-                        : `<button class="btn btn-success" style="flex: 1;" class="details-action-btn" id="details-close-btn-bottom">Yopish</button>`
-                    }
-                </div>
-            `;
+    function printReceipt() {
+        const o = state.detail;
+        const restaurant = store.user?.restaurant?.name || 'Ziyofat';
+        const rows = o.items.filter(i => i.status !== 'new').map(i => `
+            <tr><td>${esc(i.menu_item_name)}${i.variant_name ? ` (${esc(i.variant_name)})` : ''}<br><small>${i.qty} × ${money(i.unit_price, false)}</small></td>
+            <td class="r">${money(i.subtotal, false)}</td></tr>`).join('');
+        const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>Chek #${o.id}</title>
+            <style>body{font-family:'Courier New',monospace;font-size:13px;width:280px;margin:0 auto;padding:12px;color:#000}
+            h2{text-align:center;margin:0 0 2px;font-size:18px}.c{text-align:center}.line{border-top:1px dashed #000;margin:8px 0}
+            table{width:100%;border-collapse:collapse}td{padding:3px 0;vertical-align:top}.r{text-align:right;white-space:nowrap}
+            .t td{font-weight:bold;font-size:15px}small{color:#333}</style></head><body>
+            <h2>${esc(restaurant)}</h2><div class="c">Kassa cheki</div><div class="line"></div>
+            <div>Sana: ${new Date().toLocaleString('uz-UZ')}</div><div>Buyurtma: #${o.id}</div><div>Stol: ${esc(o.table_no)}</div>
+            <div class="line"></div><table>${rows}</table><div class="line"></div>
+            <table><tr class="t"><td>JAMI</td><td class="r">${money(o.total_amount)}</td></tr>
+            <tr><td>To'langan</td><td class="r">${money(o.paid_amount)}</td></tr>
+            ${o.remaining_amount ? `<tr><td>Qoldiq</td><td class="r">${money(o.remaining_amount)}</td></tr>` : ''}</table>
+            <div class="line"></div><p class="c">Xaridingiz uchun rahmat!</p>
+            <script>window.onload=function(){window.print();setTimeout(function(){window.close()},500)}<\/script></body></html>`;
+        const w = window.open('', '_blank', 'width=360,height=640');
+        if (!w) { showToast('Chek oynasini ochish uchun popup ruxsatini bering', 'error'); return; }
+        w.document.open(); w.document.write(html); w.document.close();
+    }
 
-            // Close header button
-            modal.querySelector('#details-close-btn').addEventListener('click', () => {
-                modal.style.display = 'none';
-            }, { once: true });
-
-            // Close bottom button if it exists
-            const bottomCloseBtn = modal.querySelector('#details-close-btn-bottom');
-            if (bottomCloseBtn) {
-                bottomCloseBtn.addEventListener('click', () => {
-                    modal.style.display = 'none';
-                }, { once: true });
-            }
-
-            const printBtn = modal.querySelector('#details-print-btn');
-            if (printBtn) {
-                printBtn.addEventListener('click', () => {
-                    printReceipt(order);
-                });
-            }
-
-            const payBtn = modal.querySelector('#details-pay-btn');
-            if (payBtn) {
-                payBtn.addEventListener('click', () => {
-                    modal.style.display = 'none';
-                    showPaymentModal(orderId);
-                });
-            }
-
-            modal.style.display = 'flex';
-        } catch (error) {
-            showToast('Tafsilot yuklanishida xatolik: ' + error.message, 'error');
+    // ---------------- Hodisalar ----------------
+    page.addEventListener('click', (e) => {
+        const tab = e.target.closest('.cashier-toolbar .segmented button');
+        if (tab) {
+            state.tab = tab.dataset.tab;
+            state.selectedId = null; state.detail = null;
+            $('#cards').innerHTML = loading();
+            renderBill();
+            run(async () => { await loadList(); renderCards(); });
+            return;
         }
-    }
+        const card = e.target.closest('[data-order]');
+        if (card) { select(Number(card.dataset.order)); return; }
+        if (e.target.closest('#pay')) openPayment();
+        else if (e.target.closest('#close')) closeOrder();
+        else if (e.target.closest('#print')) printReceipt();
+    });
+    page.addEventListener('input', (e) => {
+        if (e.target.id === 'search') { state.query = e.target.value; renderCards(); }
+    });
 
-    // Print receipt
-    function printReceipt(order) {
-        let itemsHtml = order.items.map(i => `
-            <tr>
-                <td style="padding: 4px 0;">${esc(i.menu_item_name)} ${esc(i.variant_name) ? '('+esc(i.variant_name)+')' : ''}</td>
-                <td style="text-align: right; white-space: nowrap;">${i.qty} x ${i.unit_price}</td>
-            </tr>
-            <tr>
-                <td colspan="2" style="text-align: right; font-weight: bold; padding-bottom: 8px;">${i.subtotal.toLocaleString()} so'm</td>
-            </tr>
-        `).join('');
+    page.cleanup = poll(async () => {
+        if (state.busy || state.modalOpen || state.tab !== 'unpaid') return;
+        try {
+            await loadList();
+            if (state.selectedId && !state.orders.some(o => o.id === state.selectedId)) state.selectedId = null;
+            await loadDetail();
+            renderCards(); renderBill();
+        } catch { /* keyingi safar */ }
+    }, 10000);
 
-        const html = `
-            <!DOCTYPE html>
-            <html>
-            <head>
-                <title>Chek #${order.id}</title>
-                <style>
-                    body { font-family: monospace; font-size: 14px; margin: 0; padding: 16px; color: #000; }
-                    .center { text-align: center; }
-                    .line { border-bottom: 1px dashed #000; margin: 10px 0; }
-                    table { width: 100%; border-collapse: collapse; }
-                </style>
-            </head>
-            <body>
-                <h2 class="center" style="margin:0;">Ziyofat Day</h2>
-                <p class="center" style="margin: 4px 0;">Kassir Cheki</p>
-                <div class="line"></div>
-                <p>Sana: ${new Date().toLocaleString('uz-UZ')}</p>
-                <p>Buyurtma ID: #${order.id}</p>
-                <p>Stol: ${esc(order.table_no) || 'N/A'}</p>
-                <p>Ofitsiant ID: ${order.waiter_id}</p>
-                <div class="line"></div>
-                <table>
-                    ${itemsHtml}
-                </table>
-                <div class="line"></div>
-                <table>
-                    <tr>
-                        <td style="font-size: 16px; font-weight: bold;">Jami:</td>
-                        <td style="font-size: 16px; font-weight: bold; text-align: right;">${order.total_amount.toLocaleString()}</td>
-                    </tr>
-                    <tr>
-                        <td>To'langan:</td>
-                        <td style="text-align: right;">${order.paid_amount.toLocaleString()}</td>
-                    </tr>
-                </table>
-                <div class="line"></div>
-                <p class="center" style="margin-top:20px;">Xaridingiz uchun rahmat!</p>
-                <script>
-                    window.onload = function() {
-                        window.print();
-                        setTimeout(() => window.close(), 500);
-                    }
-                </script>
-            </body>
-            </html>
-        `;
-
-        const printWindow = window.open('', '_blank', 'width=350,height=600');
-        if (printWindow) {
-            printWindow.document.open();
-            printWindow.document.write(html);
-            printWindow.document.close();
-        } else {
-            showToast('Chek ochish uchun popup ruxsati berilmadi', 'error');
-        }
-    }
-
-    // Close order
-
-    async function closeOrder(orderId) {
-        if (confirm('Buyurtmani yopish rostmi?')) {
-            try {
-                await apiCall(`/cashier/orders/${orderId}/close`, 'POST');
-                showToast('Buyurtma yopildi!', 'success');
-                await loadOrders();
-            } catch (error) {
-                showToast('Xatolik: ' + error.message, 'error');
-            }
-        }
-    }
-
-    // Search functionality
-    const searchInput = container.querySelector('#search-input');
-    if (searchInput) {
-        searchInput.addEventListener('input', (e) => {
-            const query = e.target.value.toLowerCase();
-            const filtered = orders.filter(o => 
-                (o.table_no && o.table_no.toString().toLowerCase().includes(query)) || 
-                o.id.toString().includes(query)
-            );
-            renderOrders(filtered);
-        });
-    }
-
-    // Tab toggles
-    const tabUnpaid = container.querySelector('#tab-unpaid');
-    const tabPaid = container.querySelector('#tab-paid');
-
-    if (tabUnpaid && tabPaid) {
-        tabUnpaid.addEventListener('click', () => {
-            currentTab = 'unpaid';
-            tabUnpaid.className = 'btn btn-primary';
-            tabUnpaid.style.background = '';
-            tabUnpaid.style.color = '';
-            tabPaid.className = 'btn';
-            tabPaid.style.background = 'transparent';
-            tabPaid.style.color = 'var(--text-muted)';
-            loadOrders();
-        });
-
-        tabPaid.addEventListener('click', () => {
-            currentTab = 'paid';
-            tabPaid.className = 'btn btn-primary';
-            tabPaid.style.background = '';
-            tabPaid.style.color = '';
-            tabUnpaid.className = 'btn';
-            tabUnpaid.style.background = 'transparent';
-            tabUnpaid.style.color = 'var(--text-muted)';
-            loadOrders();
-        });
-    }
-
-    // Close modals on background click
-    const paymentModal = container.querySelector('#payment-modal');
-    const detailsModal = container.querySelector('#details-modal');
-
-    if (paymentModal) {
-        paymentModal.addEventListener('click', (e) => {
-            if (e.target === paymentModal) {
-                paymentModal.style.display = 'none';
-            }
-        });
-    }
-
-    if (detailsModal) {
-        detailsModal.addEventListener('click', (e) => {
-            if (e.target === detailsModal) {
-                detailsModal.style.display = 'none';
-            }
-        });
-    }
-
-    // Logout handler
-    const logoutBtn = container.querySelector('#logout-btn-top');
-    if (logoutBtn) {
-        logoutBtn.addEventListener('click', () => {
-            store.logout();
-            window.dispatchEvent(new CustomEvent('navTo', { detail: '/login' }));
-        });
-    }
-
-    // Load initial orders
-    loadOrders();
-
-    return container;
+    try { await loadList(); } catch { /* toast */ }
+    renderCards();
+    renderBill();
+    return page;
 }

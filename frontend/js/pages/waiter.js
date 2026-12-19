@@ -1,689 +1,537 @@
 import { apiCall, showToast } from '../api.js';
-import { store, escapeHtml as esc } from '../store.js';
+import {
+    appBar, confirmDialog, dishImage, emptyState, esc, loading, money, openModal, poll,
+    statusChip, time,
+} from '../ui.js';
+
+const byTableNo = (a, b) => String(a.table_no).localeCompare(String(b.table_no), undefined, { numeric: true });
 
 export default async function renderWaiter() {
-    const container = document.createElement('div');
-    container.style.cssText = 'display: flex; flex-direction: column; height: 100%; overflow: hidden;';
-    
-    let currentOrder = null;
-    let menuData = null;
-    let modalItemData = null;
-    let allOrders = [];
+    const page = document.createElement('div');
+    page.className = 'page';
 
-    // Main layout
-    container.innerHTML = `
-        <header style="display: flex; justify-content: space-between; align-items: center; padding: 16px 24px; border-bottom: 1px solid var(--c-border); background: var(--bg-secondary);">
-            <div>
-                <h1 style="margin: 0; font-size: 1.2rem;">Ofitsiant</h1>
-                <p style="margin: 4px 0 0; color: var(--text-muted); font-size: 0.9rem;">${esc(store.user?.username) || 'User'}</p>
-            </div>
-            <button id="logout-btn-top" style="padding: 8px 16px; background: var(--c-danger-alpha); color: var(--c-danger); border: none; border-radius: 4px; cursor: pointer;">
-                <i class="ri-logout-box-r-line"></i> Chiqish
-            </button>
-        </header>
-        <div style="flex: 1; display: flex; gap: 24px; overflow: hidden; padding: 24px;">
-        <div style="flex: 1; display: flex; flex-direction: column; overflow: hidden;">
-            <div style="margin-bottom: 24px;">
-                <div style="display: flex; justify-content: space-between; align-items: center;">
-                    <h3 style="margin: 0;">Aktiv Buyurtmalar</h3>
-                    <button class="btn btn-sm btn-primary" id="new-order-btn" style="padding: 6px 12px;">+ Yangi</button>
-                </div>
-            </div>
-            <div id="orders-list" style="flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; margin-bottom: 16px;">
-                <div style="text-align: center; padding: 40px; color: var(--text-muted);">
-                    <i class="ri-loader-4-line" style="font-size: 32px; animation: spin 1s linear infinite;"></i>
-                    <p>Buyurtmalar yuklanmoqda...</p>
-                </div>
-            </div>
+    const state = {
+        menu: [],            // kategoriyalar -> taomlar
+        dishes: new Map(),   // id -> taom (+ category)
+        orders: [],          // mening faol buyurtmalarim
+        tables: [],          // bo'sh stollar
+        current: null,       // tanlangan buyurtma (to'liq)
+        sideTab: 'orders',
+        category: 'all',
+        menuQuery: '',
+        orderQuery: '',
+        busy: false,
+        modalOpen: false,
+    };
 
-            <div style="margin-top: 16px; border-top: 1px solid var(--c-border); padding-top: 16px;">
-                <h3 style="margin: 0 0 12px;">Bo'sh Stollar</h3>
-                <div class="tables-grid" id="tables-grid" style="display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 8px;">
-                    <div style="grid-column: 1/-1; text-align: center; padding: 20px; color: var(--text-muted); font-size: 0.9rem;">
-                        Stollar yuklanmoqda...
-                    </div>
+    page.innerHTML = `
+        ${appBar({ title: 'Ofitsiant', icon: 'ri-service-line' })}
+        <div class="waiter-layout">
+            <aside class="waiter-side">
+                <div class="segmented" role="tablist">
+                    <button data-tab="orders" class="active"><i class="ri-file-list-3-line"></i> Buyurtmalar <span class="count-badge" id="orders-count">0</span></button>
+                    <button data-tab="tables"><i class="ri-layout-grid-line"></i> Stollar</button>
                 </div>
-            </div>
-        </div>
-        
-        <div style="flex: 1; display: flex; flex-direction: column; border-left: 1px solid var(--c-border); padding-left: 24px; overflow: hidden;">
-            <div style="margin-bottom: 24px;">
-                <h2 id="order-header">Buyurtma tanlang</h2>
-            </div>
-            <div id="order-content" style="flex: 1; overflow-y: auto;">
-                <div style="text-align: center; padding: 40px; color: var(--text-muted);">
-                    <p>Buyurtma tanlang yoki yangi buyurtma oching</p>
+                <div class="side-search" id="side-search">
+                    <label class="search"><i class="ri-search-line"></i><input class="input" id="order-search" placeholder="Stol, raqam yoki taom"></label>
                 </div>
-            </div>
-        </div>
+                <div class="side-scroll" id="side-list">${loading()}</div>
+            </aside>
+            <section class="waiter-main" id="main"></section>
+            <aside class="ticket" id="ticket"></aside>
+        </div>`;
 
-        <!-- Add Item Modal -->
-        <div id="add-item-modal" style="display: none; position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.7); z-index: 1000; justify-content: center; align-items: center; overflow-y: auto;">
-            <div style="background: var(--bg-primary); border-radius: var(--border-radius-lg); padding: 24px; max-width: 400px; width: 90%; box-shadow: 0 20px 60px rgba(0,0,0,0.3); my-auto; margin: 40px auto;">
-                <h3 id="modal-item-name" style="margin: 0 0 20px;">Item qo'shish</h3>
-                <div class="input-group" style="margin-bottom: 16px;">
-                    <label class="input-label">Miqdor:</label>
-                    <input type="number" id="modal-qty" class="input-field" value="1" min="1" style="font-size: 1rem;">
-                </div>
+    const $ = (sel) => page.querySelector(sel);
 
-                <div id="modal-variants" style="margin-bottom: 16px;"></div>
-
-                <div class="input-group" style="margin-bottom: 20px;">
-                    <label class="input-label">Eslatma (ixtiyoriy):</label>
-                    <textarea id="modal-note" class="input-field" placeholder="Izoh yozing..." style="resize: vertical; min-height: 60px;"></textarea>
-                </div>
-
-                <div style="display: flex; gap: 12px;">
-                    <button class="btn" style="background: transparent; border: 1px solid var(--c-border); flex: 1;" id="modal-cancel-btn">Bekor</button>
-                    <button class="btn btn-primary" id="modal-add-btn" style="flex: 1;">Qo'shish</button>
-                </div>
-            </div>
-        </div>
-        </div>
-    `;
-
-    // Load tables
-    async function loadTables() {
-        try {
-            const tables = await apiCall('/waiter/tables/free', 'GET');
-            const grid = container.querySelector('#tables-grid');
-            
-            if (!tables || tables.length === 0) {
-                grid.innerHTML = `<div style="grid-column: 1/-1; text-align: center; padding: 20px; color: var(--text-muted); font-size: 0.9rem;">Bo'sh stol yo'q</div>`;
-                return;
-            }
-            
-            grid.innerHTML = tables.map(t => `
-                <div class="table-card free" data-table-id="${t.id}" data-table-no="${esc(t.table_no)}" style="cursor: pointer;">
-                    <div class="table-no">${esc(t.table_no)}</div>
-                    <div class="table-cap"><i class="ri-group-line"></i> ${t.capacity}</div>
-                </div>
-            `).join('');
-            
-            grid.querySelectorAll('.table-card').forEach(card => {
-                card.addEventListener('click', () => openOrderForTable(
-                    parseInt(card.dataset.tableId),
-                    card.dataset.tableNo
-                ));
-            });
-        } catch (err) {
-            console.error('Tables load error:', err);
-            showToast('Stollar yuklanishida xatolik: ' + err.message, 'error');
-        }
+    // ------------------------------------------------------------------
+    // Ma'lumot
+    // ------------------------------------------------------------------
+    async function loadMenu() {
+        state.menu = await apiCall('/waiter/menu', 'GET');
+        state.dishes.clear();
+        state.menu.forEach(cat => cat.items.forEach(item => state.dishes.set(item.id, { ...item, category: cat.name })));
     }
 
-    // Load active orders
     async function loadOrders() {
-        try {
-            const orders = await apiCall('/waiter/orders/my-active', 'GET');
-            allOrders = orders || [];
-            renderOrdersList();
-        } catch (err) {
-            console.error('Orders load error:', err);
-            showToast('Buyurtmalar yuklanishida xatolik: ' + err.message, 'error');
-        }
+        state.orders = await apiCall('/waiter/orders/my-active', 'GET');
     }
 
-    // Render orders list
-    function renderOrdersList() {
-        const ordersList = container.querySelector('#orders-list');
-        
-        if (!allOrders || allOrders.length === 0) {
-            ordersList.innerHTML = `<div style="text-align: center; padding: 20px; color: var(--text-muted); font-size: 0.9rem;">Aktiv buyurtma yo'q</div>`;
+    async function loadTables() {
+        state.tables = (await apiCall('/waiter/tables/free', 'GET')).sort(byTableNo);
+    }
+
+    async function reloadCurrent() {
+        if (!state.current) return;
+        state.current = await apiCall(`/waiter/orders/${state.current.id}`, 'GET');
+        const i = state.orders.findIndex(o => o.id === state.current.id);
+        if (i >= 0) state.orders[i] = state.current;
+    }
+
+    // ------------------------------------------------------------------
+    // Chap panel: buyurtmalar / bo'sh stollar
+    // ------------------------------------------------------------------
+    function renderSide() {
+        $('#orders-count').textContent = state.orders.length;
+        page.querySelectorAll('.waiter-side .segmented button').forEach(b => b.classList.toggle('active', b.dataset.tab === state.sideTab));
+        $('#side-search').classList.toggle('hidden', state.sideTab !== 'orders');
+        const list = $('#side-list');
+
+        if (state.sideTab === 'tables') {
+            list.innerHTML = state.tables.length
+                ? `<div class="tables-grid">${state.tables.map(tableCard).join('')}</div>`
+                : emptyState('ri-restaurant-2-line', "Bo'sh stol yo'q", 'Barcha stollar band');
             return;
         }
 
-        ordersList.innerHTML = `
-            <div style="margin-bottom: 16px;">
-                <input type="text" id="orders-search" class="input-field" placeholder="Order ID, stol raqami yoki item..." style="width: 100%;">
-            </div>
-            <div id="orders-list-items">
-                ${allOrders.map(o => `
-                    <div class="order-card" data-order-id="${o.id}" style="padding: 12px; background: var(--bg-secondary); border-radius: var(--border-radius-md); cursor: pointer; border-left: 4px solid ${o.status === 'open' ? 'var(--c-warning)' : 'var(--c-primary)'}; transition: all 0.2s;">
-                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
-                            <span style="font-weight: 600; color: var(--c-primary);">Stol ${esc(o.table_no)}</span>
-                            <span style="font-size: 0.75rem; color: var(--text-muted);">#${o.id}</span>
-                        </div>
-                        <div style="font-size: 0.9rem; color: var(--text-muted);">
-                            ${o.items.length} item • ${o.total_amount} so'm
-                        </div>
-                        <div style="font-size: 0.8rem; color: ${o.status === 'open' ? 'var(--c-warning)' : 'var(--c-success)'}; margin-top: 4px;">
-                            ${o.status === 'open' ? '✏️ Tahrirlash' : '✓ Yuborilgan'}
+        const q = state.orderQuery.toLowerCase();
+        const orders = state.orders.filter(o => !q
+            || String(o.id).includes(q)
+            || String(o.table_no).toLowerCase().includes(q)
+            || o.items.some(i => (i.menu_item_name || '').toLowerCase().includes(q)));
+
+        if (!orders.length) {
+            list.innerHTML = state.orders.length
+                ? emptyState('ri-search-line', 'Hech narsa topilmadi')
+                : emptyState('ri-file-list-3-line', "Faol buyurtma yo'q", '"Stollar" bo\'limidan stol tanlab, yangi buyurtma oching');
+            return;
+        }
+        list.innerHTML = orders.map(orderTile).join('');
+    }
+
+    function orderTile(o) {
+        const ready = o.items.filter(i => i.status === 'ready').length;
+        const fresh = o.items.filter(i => i.status === 'new').length;
+        const status = o.status === 'open'
+            ? '<span class="chip chip-warning"><i class="ri-edit-line"></i>Yozilmoqda</span>'
+            : fresh ? `<span class="chip chip-warning"><i class="ri-add-line"></i>${fresh} ta yangi</span>`
+            : '<span class="chip chip-info"><i class="ri-send-plane-line"></i>Yuborilgan</span>';
+        return `
+            <button class="order-tile ${state.current?.id === o.id ? 'active' : ''}" data-order="${o.id}">
+                <div class="order-tile-top">
+                    <span class="order-tile-table"><span class="table-badge">${esc(o.table_no)}</span> Stol ${esc(o.table_no)}</span>
+                    ${status}
+                </div>
+                <div class="order-tile-meta">
+                    <span>#${o.id} · ${time(o.opened_at)} · ${o.items.length} ta taom</span>
+                    <b>${money(o.total_amount)}</b>
+                </div>
+                ${ready ? `<div class="alert"><i class="ri-notification-3-fill"></i> ${ready} ta taom tayyor — olib boring</div>` : ''}
+            </button>`;
+    }
+
+    function tableCard(t) {
+        return `
+            <button class="table-card" data-table="${t.id}" data-table-no="${esc(t.table_no)}" title="Stol ${esc(t.table_no)} — yangi buyurtma">
+                <span class="table-no">${esc(t.table_no)}</span>
+                <span class="table-cap"><i class="ri-user-line"></i>${t.capacity} kishi</span>
+            </button>`;
+    }
+
+    // ------------------------------------------------------------------
+    // O'rta qism: stol tanlash yoki menyu
+    // ------------------------------------------------------------------
+    function renderMain() {
+        const main = $('#main');
+        if (!state.current) {
+            main.innerHTML = `
+                <div class="waiter-start">
+                    <div class="hero-note">
+                        <div class="empty-icon"><i class="ri-restaurant-2-line"></i></div>
+                        <div>
+                            <h2>Yangi buyurtma</h2>
+                            <p class="muted">Mijoz o'tirgan stolni tanlang yoki chapdan faol buyurtmani oching</p>
                         </div>
                     </div>
-                `).join('')}
-            </div>
-        `;
-        
-        // Search functionality
-        const searchInput = ordersList.querySelector('#orders-search');
-        if (searchInput) {
-            searchInput.addEventListener('input', async (e) => {
-                const query = e.target.value.trim();
-                if (query.length === 0) {
-                    // Show all orders
-                    const listItems = ordersList.querySelector('#orders-list-items');
-                    listItems.querySelectorAll('.order-card').forEach(card => {
-                        card.style.display = '';
-                    });
-                } else {
-                    // Search via API
-                    try {
-                        const results = await apiCall(`/waiter/orders/search?q=${encodeURIComponent(query)}`, 'GET');
-                        const listItems = ordersList.querySelector('#orders-list-items');
-                        
-                        // Hide all cards first
-                        listItems.querySelectorAll('.order-card').forEach(card => {
-                            card.style.display = 'none';
-                        });
-                        
-                        // Show only matching results
-                        results.forEach(result => {
-                            const card = listItems.querySelector(`[data-order-id="${result.id}"]`);
-                            if (card) card.style.display = '';
-                        });
-                    } catch (err) {
-                        console.error('Search error:', err);
-                    }
-                }
-            });
+                    ${state.tables.length
+                        ? `<div class="tables-grid big">${state.tables.map(tableCard).join('')}</div>`
+                        : emptyState('ri-restaurant-2-line', "Hozir bo'sh stol yo'q")}
+                </div>`;
+            return;
         }
 
-        ordersList.querySelectorAll('.order-card').forEach(card => {
-            card.addEventListener('click', async () => {
-                const orderId = parseInt(card.dataset.orderId);
-                const order = allOrders.find(o => o.id === orderId);
-                if (order) {
-                    currentOrder = order;
-                    menuData = menuData || await apiCall('/waiter/menu', 'GET');
-                    renderOrderForm(order.table_no);
-                }
-            });
+        if (!main.querySelector('.menu-scroll')) {
+            main.innerHTML = `
+                <div class="menu-toolbar">
+                    <label class="search"><i class="ri-search-line"></i><input class="input" id="menu-search" placeholder="Taom qidirish..." value="${esc(state.menuQuery)}"></label>
+                    <div class="chip-row" id="cat-chips"></div>
+                </div>
+                <div class="menu-scroll" id="menu-scroll"></div>`;
+        }
+        renderMenu();
+    }
+
+    function renderMenu() {
+        const chips = $('#cat-chips');
+        if (!chips) return;
+        chips.innerHTML = [{ id: 'all', name: 'Hammasi' }, ...state.menu]
+            .map(c => `<button class="chip-btn ${String(state.category) === String(c.id) ? 'active' : ''}" data-cat="${c.id}">${esc(c.name)}</button>`)
+            .join('');
+
+        // Joriy buyurtmadagi (hali yuborilmagan) taomlar soni - kartada belgi
+        const inOrder = {};
+        (state.current?.items || []).filter(i => i.status === 'new')
+            .forEach(i => { inOrder[i.menu_item_id] = (inOrder[i.menu_item_id] || 0) + i.qty; });
+
+        const q = state.menuQuery.trim().toLowerCase();
+        const sections = state.menu
+            .filter(c => state.category === 'all' || String(c.id) === String(state.category))
+            .map(c => ({ ...c, items: c.items.filter(i => !q || i.name.toLowerCase().includes(q)) }))
+            .filter(c => c.items.length);
+
+        $('#menu-scroll').innerHTML = sections.length
+            ? sections.map(c => `
+                <section class="menu-section">
+                    ${state.category === 'all' ? `<h3>${esc(c.name)}</h3>` : ''}
+                    <div class="menu-grid">${c.items.map(item => dishCard(item, c.name, inOrder[item.id])).join('')}</div>
+                </section>`).join('')
+            : emptyState('ri-search-line', 'Taom topilmadi', 'Boshqa nom bilan qidirib ko\'ring');
+    }
+
+    function dishCard(item, category, qty) {
+        return `
+            <button class="dish-card" data-dish="${item.id}">
+                ${qty ? `<span class="dish-qty-badge">${qty}</span>` : ''}
+                <div class="dish-img">${dishImage(item.img_url, item.name, category)}</div>
+                <div class="dish-info">
+                    <div class="dish-name">${esc(item.name)}</div>
+                    ${item.variants.length ? `<div class="dish-variant-hint">${item.variants.length + 1} xil variant</div>` : ''}
+                    <div class="dish-bottom">
+                        <span class="dish-price">${money(item.base_price)}</span>
+                        <span class="dish-add"><i class="ri-add-line"></i></span>
+                    </div>
+                </div>
+            </button>`;
+    }
+
+    // ------------------------------------------------------------------
+    // O'ng panel: buyurtma cheki
+    // ------------------------------------------------------------------
+    function renderTicket() {
+        const el = $('#ticket');
+        const o = state.current;
+        if (!o) {
+            el.innerHTML = `<div class="ticket-empty">${emptyState('ri-file-paper-2-line', 'Buyurtma tanlanmagan', 'Taomlar shu yerda ko\'rinadi')}</div>`;
+            return;
+        }
+
+        const items = [...o.items].sort((a, b) => a.id - b.id);
+        const fresh = items.filter(i => i.status === 'new');
+        const isOpen = o.status === 'open';
+
+        el.innerHTML = `
+            <div class="ticket-head">
+                <div>
+                    <h3><span class="table-badge" style="background:var(--primary);color:#fff">${esc(o.table_no)}</span> Stol ${esc(o.table_no)}</h3>
+                    <div class="sub">Buyurtma #${o.id} · ${time(o.opened_at)} da ochilgan</div>
+                </div>
+                <button class="icon-btn" id="ticket-close" title="Yopish"><i class="ri-close-line"></i></button>
+            </div>
+            <div class="ticket-items">
+                ${items.length ? items.map(ticketItem).join('') : emptyState('ri-shopping-basket-2-line', "Hali taom qo'shilmagan", 'Menyudan taomni bosing')}
+            </div>
+            <div class="ticket-foot">
+                <div class="ticket-total"><span>Jami</span><b>${money(o.total_amount)}</b></div>
+                ${fresh.length ? `
+                    <div class="btn-row">
+                        ${isOpen ? '<button class="btn btn-secondary" id="cancel-order" style="flex:0 0 auto"><i class="ri-delete-bin-6-line"></i></button>' : ''}
+                        <button class="btn btn-primary btn-lg" id="submit-order"><i class="ri-send-plane-fill"></i> Oshxonaga yuborish · ${fresh.reduce((s, i) => s + i.qty, 0)} ta</button>
+                    </div>`
+                : isOpen ? `
+                    <div class="ticket-note-hint"><i class="ri-information-line"></i> Menyudan taom qo'shing</div>
+                    <button class="btn btn-secondary" id="cancel-order"><i class="ri-close-circle-line"></i> Buyurtmani bekor qilish</button>`
+                : `<div class="ticket-note-hint"><i class="ri-checkbox-circle-line" style="color:var(--success)"></i> Hammasi oshxonaga yuborilgan. Qo'shimcha taom qo'shish mumkin.</div>`}
+            </div>`;
+    }
+
+    function ticketItem(i) {
+        const dish = state.dishes.get(i.menu_item_id);
+        const editable = i.status === 'new';
+        return `
+            <div class="ticket-item" data-item="${i.id}">
+                <div class="ticket-thumb">${dishImage(dish?.img_url, i.menu_item_name, dish?.category)}</div>
+                <div>
+                    <div class="ticket-line">
+                        <div>
+                            <div class="ticket-name">${esc(i.menu_item_name)}</div>
+                            ${i.variant_name ? `<div class="ticket-variant">${esc(i.variant_name)}</div>` : ''}
+                        </div>
+                        <div class="ticket-sum">${money(i.subtotal)}</div>
+                    </div>
+                    ${i.note ? `<div class="ticket-note"><i class="ri-chat-1-line"></i>${esc(i.note)}</div>` : ''}
+                    <div class="ticket-controls">
+                        ${editable ? `
+                            <div class="stepper">
+                                <button data-act="dec" aria-label="Kamaytirish"><i class="ri-subtract-line"></i></button>
+                                <span>${i.qty}</span>
+                                <button data-act="inc" aria-label="Ko'paytirish"><i class="ri-add-line"></i></button>
+                            </div>
+                            <div style="display:flex;gap:6px">
+                                <button class="btn btn-ghost btn-sm" data-act="note" title="Izoh"><i class="ri-chat-1-line"></i></button>
+                                <button class="btn btn-ghost btn-sm" data-act="del" title="O'chirish" style="color:var(--danger)"><i class="ri-delete-bin-6-line"></i></button>
+                            </div>`
+                        : `
+                            <span class="ticket-unit">${i.qty} × ${money(i.unit_price, false)}</span>
+                            ${i.status === 'ready'
+                                ? '<button class="btn btn-success btn-sm" data-act="serve"><i class="ri-check-line"></i> Berildi</button>'
+                                : statusChip(i.status)}`}
+                    </div>
+                </div>
+            </div>`;
+    }
+
+    function renderAll() {
+        renderSide();
+        renderMain();
+        renderTicket();
+    }
+
+    // ------------------------------------------------------------------
+    // Amallar
+    // ------------------------------------------------------------------
+    async function run(fn) {
+        if (state.busy) return;
+        state.busy = true;
+        try { await fn(); } catch { /* apiCall xatoni toast bilan ko'rsatgan */ } finally { state.busy = false; }
+    }
+
+    async function selectOrder(id) {
+        const o = state.orders.find(x => x.id === id);
+        if (!o) return;
+        state.current = o;
+        renderAll();
+        await run(async () => { await reloadCurrent(); renderSide(); renderMenu(); renderTicket(); });
+    }
+
+    async function openTable(tableId, tableNo) {
+        await run(async () => {
+            const created = await apiCall('/waiter/orders/open', 'POST', { table_id: tableId });
+            showToast(`Stol ${tableNo} uchun buyurtma ochildi`, 'success');
+            await Promise.all([loadOrders(), loadTables()]);
+            state.current = state.orders.find(o => o.id === created.id) || null;
+            state.sideTab = 'orders';
+            state.category = 'all';
+            state.menuQuery = '';
+            await reloadCurrent();
+            renderAll();
         });
     }
 
-    // Open order
-    async function openOrderForTable(tableId, tableNo) {
-        try {
-            const newOrder = await apiCall('/waiter/orders/open', 'POST', { table_id: tableId });
-            currentOrder = newOrder;
-            
-            if (!menuData) {
-                menuData = await apiCall('/waiter/menu', 'GET');
-            }
-            
-            renderOrderForm(tableNo);
-        } catch (err) {
-            showToast('Xatolik: ' + err.message, 'error');
-        }
+    function closeTicket() {
+        state.current = null;
+        renderAll();
     }
 
-    // Render order form
-    function renderOrderForm(tableNo) {
-        const content = container.querySelector('#order-content');
-        const header = container.querySelector('#order-header');
-        
-        if (!currentOrder) {
-            content.innerHTML = '<div style="color: var(--c-danger);">Order ma\'lumotlari xatosi</div>';
-            return;
-        }
-
-        const isOpenOrder = currentOrder.status === 'open';
-        header.textContent = `Stol ${tableNo} - Buyurtma #${currentOrder.id} ${!isOpenOrder ? '(Yuborilgan)' : ''}`;
-        
-        if (!menuData || menuData.length === 0) {
-            content.innerHTML = '<div style="color: var(--c-warning);">Menyular yuklanmoqda...</div>';
-            return;
-        }
-
-        const hasNewItems = currentOrder.items && currentOrder.items.some(i => i.status === 'new');
-        
-        let html = `
-            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 24px; height: 100%;">
-                <!-- Menu -->
-                <div style="overflow-y: auto;">
-                    <h3 style="margin-top: 0;">Menyular</h3>
-                    <div style="margin-bottom: 16px;">
-                        <input type="text" id="menu-search" class="input-field" placeholder="Qidiruv..." style="width: 100%;">
-                    </div>
-                    <div id="menu-container">
-        `;
-        
-        // Menu with search
-        html += menuData.map(cat => `
-            <div style="margin-bottom: 20px;">
-                <h4 style="margin: 8px 0; color: var(--c-primary);">${esc(cat.name)}</h4>
-                <div style="display: grid; grid-template-columns: 1fr; gap: 8px;">
-                    ${(cat.items || []).map(item => `
-                        <div class="menu-item-card" 
-                             style="padding: 12px; background: var(--bg-secondary); border-radius: 4px; cursor: pointer; transition: all 0.2s; border: 2px solid transparent;" 
-                             data-item-id="${item.id}" 
-                             data-item-name="${esc(item.name)}" 
-                             data-item-price="${item.base_price}" 
-                             data-item-variants='${esc(JSON.stringify(item.variants || []))}'>
-                            <div style="font-weight: 500; font-size: 0.9rem;">${esc(item.name)}</div>
-                            <div style="font-size: 0.8rem; color: var(--text-muted);">${item.base_price} so'm</div>
-                        </div>
-                    `).join('')}
-                </div>
-            </div>
-        `).join('');
-        
-        html += `
-                    </div>
-                </div>
-
-                <!-- Order Items -->
-                <div style="display: flex; flex-direction: column; border-left: 1px solid var(--c-border); padding-left: 16px;">
-                    <h3 style="margin-top: 0;">Buyurtma Items</h3>
-                    <div id="items-list" style="flex: 1; overflow-y: auto; margin-bottom: 16px;"></div>
-                    <div id="total-amount" style="border-top: 1px solid var(--c-border); padding-top: 12px; font-weight: 500; font-size: 1.1rem; margin-bottom: 16px;">Jami: 0 so'm</div>
-                    <div id="order-action-btns" style="display: flex; gap: 12px;">
-                        ${isOpenOrder || hasNewItems ? `
-                            ${isOpenOrder ? `<button class="btn" style="background: transparent; border: 1px solid var(--c-border); flex: 1;" id="cancel-order-btn">Bekor</button>` : ''}
-                            <button class="btn btn-primary" id="submit-btn" style="flex: 1;">Yuborish</button>
-                        ` : `
-                            <button class="btn" style="background: transparent; border: 1px solid var(--c-border); flex: 1;" id="close-order-btn">Yopish</button>
-                        `}
-                    </div>
-                </div>
-            </div>
-        `;
-        
-        content.innerHTML = html;
-
-        // Menu search
-        const searchInput = content.querySelector('#menu-search');
-        if (searchInput) {
-            searchInput.addEventListener('input', (e) => {
-                const query = e.target.value.toLowerCase();
-                const cards = content.querySelectorAll('.menu-item-card');
-                cards.forEach(card => {
-                    const name = card.dataset.itemName.toLowerCase();
-                    card.style.display = name.includes(query) ? '' : 'none';
-                });
-            });
-        }
-
-        // Menu item click handlers (for both open and submitted orders)
-        content.querySelectorAll('.menu-item-card').forEach(card => {
-            card.addEventListener('click', () => showAddItemModal(card));
-        });
-
-        // Cancel order (only for open orders)
-        const cancelBtn = content.querySelector('#cancel-order-btn');
-        if (cancelBtn) {
-            cancelBtn.addEventListener('click', cancelCurrentOrder);
-        }
-
-        // Submit order (only for open orders)
-        const submitBtn = content.querySelector('#submit-btn');
-        if (submitBtn) {
-            submitBtn.addEventListener('click', submitOrder);
-        }
-
-        // Close order (for submitted orders - just goes back)
-        const closeBtn = content.querySelector('#close-order-btn');
-        if (closeBtn) {
-            closeBtn.addEventListener('click', async () => {
-                currentOrder = null;
-                container.querySelector('#order-header').textContent = 'Buyurtma tanlang';
-                container.querySelector('#order-content').innerHTML = '<div style="text-align: center; padding: 40px; color: var(--text-muted);"><p>Buyurtma tanlang yoki yangi buyurtma oching</p></div>';
-            });
-        }
-
-        loadOrderItems();
-    }
-
-    // Show add item modal
-    function showAddItemModal(card) {
-        const itemId = parseInt(card.dataset.itemId);
-        const itemName = card.dataset.itemName;
-        const basePrice = parseInt(card.dataset.itemPrice);
-        
-        try {
-            const variants = JSON.parse(card.dataset.itemVariants || '[]');
-
-            const modal = container.querySelector('#add-item-modal');
-            const qtyInput = container.querySelector('#modal-qty');
-            const noteInput = container.querySelector('#modal-note');
-
-            if (!modal || !qtyInput || !noteInput) {
-                showToast('Modal elementlari topilmadi!', 'error');
-                return;
-            }
-
-            // Store item data for adding
-            modalItemData = { itemId, basePrice };
-
-            // Update modal content
-            container.querySelector('#modal-item-name').textContent = itemName;
-            qtyInput.value = '1';
-            noteInput.value = '';
-
-            // Show variants
-            const variantsDiv = container.querySelector('#modal-variants');
-            if (variants && variants.length > 0) {
-                variantsDiv.innerHTML = `
-                    <div class="input-group">
-                        <label class="input-label">Variant:</label>
-                        <select id="modal-variant-select" class="input-field">
-                            <option value="">Variant tanlanmagan</option>
-                            ${variants.map(v => `<option value="${v.id}">${esc(v.name)} (+${v.price_delta} so'm)</option>`).join('')}
-                        </select>
-                    </div>
-                `;
+    async function addDish(dishId, { qty = 1, variantId = null, note = null } = {}) {
+        const o = state.current;
+        if (!o) return;
+        await run(async () => {
+            // Shu taom (variant va izohsiz) allaqachon yangi holatda bo'lsa - miqdorini oshiramiz
+            const same = !variantId && !note && o.items.find(i => i.status === 'new' && i.menu_item_id === dishId && !i.variant_id && !i.note);
+            if (same) {
+                await apiCall(`/waiter/orders/${o.id}/items/${same.id}`, 'PATCH', { qty: same.qty + qty });
             } else {
-                variantsDiv.innerHTML = '';
+                await apiCall(`/waiter/orders/${o.id}/items`, 'POST', { menu_item_id: dishId, qty, variant_id: variantId, note });
             }
-
-            modal.style.display = 'flex';
-        } catch (err) {
-            console.error('❌ showAddItemModal error:', err);
-            showToast('Modal ochishida xatolik: ' + err.message, 'error');
-        }
+            await reloadCurrent();
+            renderSide(); renderMenu(); renderTicket();
+        });
     }
 
-    // Load order items
-    async function loadOrderItems() {
-        try {
-            const order = await apiCall(`/waiter/orders/${currentOrder.id}`, 'GET');
-            currentOrder = order;
-            
-            const itemsList = container.querySelector('#items-list');
-            const isOpenOrder = currentOrder.status === 'open';
-            
-            if (!order.items || order.items.length === 0) {
-                itemsList.innerHTML = '<div style="color: var(--text-muted);">Hozircha item yo\'q</div>';
-                container.querySelector('#total-amount').textContent = `Jami: 0 so'm`;
-                return;
-            }
-            
-            const statusLabels = {
-                new: { text: 'Yangi', color: 'var(--text-muted)' },
-                sent: { text: 'Oshxonada', color: 'var(--c-warning)' },
-                preparing: { text: 'Pishmoqda', color: 'var(--c-warning)' },
-                ready: { text: 'Tayyor - berish kerak', color: 'var(--c-success)' },
-                served: { text: 'Berildi', color: 'var(--c-success)' },
-            };
-
-            itemsList.innerHTML = order.items.map(item => `
-                <div style="background: var(--bg-secondary); padding: 12px; margin-bottom: 8px; border-radius: var(--border-radius-sm);">
-                    <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 4px;">
-                        <div style="font-weight: 500; font-size: 0.9rem;">${esc(item.menu_item_name)}${esc(item.variant_name) ? ` (${esc(item.variant_name)})` : ''}</div>
-                        ${!isOpenOrder && statusLabels[item.status] ? `<span style="font-size: 0.75rem; color: ${statusLabels[item.status].color};">${statusLabels[item.status].text}</span>` : ''}
-                    </div>
-                    <div style="font-size: 0.8rem; color: var(--text-muted); margin-bottom: 8px;">${item.qty}x ${item.unit_price} so'm = ${item.subtotal} so'm</div>
-                    <div style="display: flex; gap: 4px;">
-                        ${isOpenOrder || item.status === 'new' ? `
-                            <button class="btn qty-minus" style="padding: 4px 8px; font-size: 0.8rem; flex: 0.3; cursor: pointer;" data-item-id="${item.id}">−</button>
-                            <span style="flex: 0.4; text-align: center; padding: 4px; background: var(--bg-primary); border-radius: 4px; font-size: 0.8rem; font-weight: 500;">${item.qty}</span>
-                            <button class="btn qty-plus" style="padding: 4px 8px; font-size: 0.8rem; flex: 0.3; cursor: pointer;" data-item-id="${item.id}">+</button>
-                            <button class="btn delete-item" style="padding: 4px 8px; font-size: 0.8rem; background: var(--c-danger-alpha); color: var(--c-danger); flex: 1; margin-left: 4px; cursor: pointer; border: 1px solid var(--c-danger);" data-item-id="${item.id}">O'chirish</button>
-                        ` : item.status === 'ready' ? `
-                            <button class="btn serve-item" style="padding: 6px 8px; font-size: 0.8rem; background: var(--c-success-alpha); color: var(--c-success); flex: 1; cursor: pointer; border: 1px solid var(--c-success);" data-item-id="${item.id}"><i class="ri-check-line"></i> Mijozga berildi</button>
-                        ` : ''}
-                    </div>
+    function openDishModal(dish) {
+        const options = [{ id: '', name: 'Oddiy', price_delta: 0 }, ...dish.variants];
+        let qty = 1;
+        state.modalOpen = true;
+        const { el, close } = openModal({
+            size: 'md',
+            onClose: () => { state.modalOpen = false; },
+            body: `
+                <div class="add-dish-img">${dishImage(dish.img_url, dish.name, dish.category)}</div>
+                <div class="add-dish-head"><h3>${esc(dish.name)}</h3><button class="icon-btn" data-close style="border:0"><i class="ri-close-line"></i></button></div>
+                ${dish.description ? `<p class="add-dish-desc">${esc(dish.description)}</p>` : ''}
+                ${dish.variants.length ? `
+                    <div class="input-label" style="margin-bottom:8px">Variant</div>
+                    <div class="variant-list">
+                        ${options.map((v, idx) => `
+                            <label class="variant-opt">
+                                <span class="l"><input type="radio" name="variant" value="${v.id}" ${idx === 0 ? 'checked' : ''}> ${esc(v.name)}</span>
+                                <span class="p">${money(dish.base_price + v.price_delta)}</span>
+                            </label>`).join('')}
+                    </div>` : ''}
+                <div class="qty-row">
+                    <span class="input-label">Miqdor</span>
+                    <div class="stepper stepper-lg"><button data-q="-1"><i class="ri-subtract-line"></i></button><span id="m-qty">1</span><button data-q="1"><i class="ri-add-line"></i></button></div>
                 </div>
-            `).join('');
+                <div class="input-group">
+                    <label class="input-label">Izoh oshpazga (ixtiyoriy)</label>
+                    <input class="input" id="m-note" maxlength="200" placeholder="Masalan: achchiq bo'lmasin">
+                </div>
+                <button class="btn btn-primary btn-lg btn-block" id="m-add"></button>`,
+        });
 
-            // Add event listeners for qty buttons
-            itemsList.querySelectorAll('.qty-minus').forEach(btn => {
-                btn.addEventListener('click', async () => {
-                    const itemId = parseInt(btn.dataset.itemId);
-                    // Re-fetch current state instead of relying on stale reference
-                    const latestOrder = await apiCall(`/waiter/orders/${currentOrder.id}`, 'GET');
-                    const currentItem = latestOrder.items.find(i => i.id === itemId);
-                    const newQty = currentItem.qty - 1;
-
-                    if (newQty < 1) {
-                        if ((isOpenOrder || currentItem.status === 'new') && confirm('Item o\'chirib tashlaymanmi?')) {
-                            await deleteItem(itemId);
-                        }
-                        return;
-                    }
-
-                    try {
-                        console.log('🔵 Updating item:', { itemId, orderId: currentOrder.id, newQty });
-                        await apiCall(`/waiter/orders/${currentOrder.id}/items/${itemId}`, 'PATCH', { qty: newQty });
-                        console.log('✅ Item updated, reloading...');
-                        await loadOrderItems();
-                    } catch (err) {
-                        console.error('❌ Update error:', err);
-                        showToast('Xatolik: ' + err.message, 'error');
-                    }
-                });
-            });
-
-            itemsList.querySelectorAll('.qty-plus').forEach(btn => {
-                btn.addEventListener('click', async () => {
-                    const itemId = parseInt(btn.dataset.itemId);
-                    // Re-fetch current state instead of relying on stale reference
-                    const latestOrder = await apiCall(`/waiter/orders/${currentOrder.id}`, 'GET');
-                    const currentItem = latestOrder.items.find(i => i.id === itemId);
-                    const newQty = currentItem.qty + 1;
-
-                    try {
-                        console.log('🔵 Updating item:', { itemId, orderId: currentOrder.id, newQty });
-                        await apiCall(`/waiter/orders/${currentOrder.id}/items/${itemId}`, 'PATCH', { qty: newQty });
-                        console.log('✅ Item updated, reloading...');
-                        await loadOrderItems();
-                    } catch (err) {
-                        console.error('❌ Update error:', err);
-                        showToast('Xatolik: ' + err.message, 'error');
-                    }
-                });
-            });
-
-            itemsList.querySelectorAll('.delete-item').forEach(btn => {
-                btn.addEventListener('click', async () => {
-                    const itemId = parseInt(btn.dataset.itemId);
-                    if (confirm('Item o\'chirib tashlaymanmi?')) {
-                        await deleteItem(itemId);
-                    }
-                });
-            });
-
-            itemsList.querySelectorAll('.serve-item').forEach(btn => {
-                btn.addEventListener('click', async () => {
-                    const itemId = parseInt(btn.dataset.itemId);
-                    try {
-                        await apiCall(`/waiter/orders/${currentOrder.id}/items/${itemId}/serve`, 'POST');
-                        showToast('Taom mijozga berildi deb belgilandi', 'success');
-                        await loadOrderItems();
-                    } catch (err) {
-                        showToast('Xatolik: ' + err.message, 'error');
-                    }
-                });
-            });
-
-            container.querySelector('#total-amount').textContent = `Jami: ${order.total_amount} so'm`;
-            
-            // Dynamic buttons
-            const hasNewItemsDyn = order.items && order.items.some(i => i.status === 'new');
-            const actionBtns = container.querySelector('#order-action-btns');
-            if (actionBtns) {
-                actionBtns.innerHTML = (isOpenOrder || hasNewItemsDyn) ? `
-                    ${isOpenOrder ? `<button class="btn" style="background: transparent; border: 1px solid var(--c-border); flex: 1;" id="cancel-order-btn">Bekor</button>` : ''}
-                    <button class="btn btn-primary" id="submit-btn" style="flex: 1;">Yuborish</button>
-                ` : `
-                    <button class="btn" style="background: transparent; border: 1px solid var(--c-border); flex: 1;" id="close-order-btn">Yopish</button>
-                `;
-                
-                // Rebind
-                const sb = actionBtns.querySelector('#submit-btn');
-                if (sb) sb.addEventListener('click', submitOrder);
-                
-                const cb = actionBtns.querySelector('#close-order-btn');
-                if (cb) cb.addEventListener('click', async () => {
-                    currentOrder = null;
-                    container.querySelector('#order-header').textContent = 'Buyurtma tanlang';
-                    container.querySelector('#order-content').innerHTML = '<div style="text-align: center; padding: 40px; color: var(--text-muted);"><p>Buyurtma tanlang yoki yangi buyurtma oching</p></div>';
-                });
-                
-                const cancelB = actionBtns.querySelector('#cancel-order-btn');
-                if (cancelB) cancelB.addEventListener('click', cancelCurrentOrder);
-            }
-        } catch (err) {
-            console.error('❌ Order load error:', err);
-            showToast('Order yuklanishida xatolik: ' + err.message, 'error');
-        }
+        const priceNow = () => {
+            const v = options.find(x => String(x.id) === String(el.querySelector('input[name=variant]:checked')?.value ?? ''));
+            return (dish.base_price + (v?.price_delta || 0)) * qty;
+        };
+        const refresh = () => {
+            el.querySelector('#m-qty').textContent = qty;
+            el.querySelector('#m-add').innerHTML = `<i class="ri-add-line"></i> Qo'shish · ${money(priceNow())}`;
+        };
+        el.querySelectorAll('[data-q]').forEach(b => b.addEventListener('click', () => { qty = Math.max(1, qty + Number(b.dataset.q)); refresh(); }));
+        el.querySelectorAll('input[name=variant]').forEach(r => r.addEventListener('change', refresh));
+        el.querySelector('#m-add').addEventListener('click', async () => {
+            const variantId = el.querySelector('input[name=variant]:checked')?.value;
+            const note = el.querySelector('#m-note').value.trim() || null;
+            close();
+            await addDish(dish.id, { qty, variantId: variantId ? Number(variantId) : null, note });
+        });
+        refresh();
     }
 
-    // Cancel an open (not yet submitted) order and free its table
-    async function cancelCurrentOrder() {
-        if (!currentOrder || !confirm('Buyurtmani bekor qilish rostmi? Stol bo\'shatiladi.')) return;
-        try {
-            await apiCall(`/waiter/orders/${currentOrder.id}/cancel`, 'POST');
-            showToast('Buyurtma bekor qilindi', 'success');
-            currentOrder = null;
-            container.querySelector('#order-header').textContent = 'Buyurtma tanlang';
-            container.querySelector('#order-content').innerHTML = '<div style="text-align: center; padding: 40px; color: var(--text-muted);"><p>Buyurtma tanlang yoki yangi buyurtma oching</p></div>';
-            await loadOrders();
-            await loadTables();
-        } catch (err) {
-            // apiCall allaqachon xato toast'ini ko'rsatgan
-        }
-    }
+    async function itemAction(itemId, act) {
+        const o = state.current;
+        const item = o?.items.find(i => i.id === itemId);
+        if (!item) return;
 
-    // Delete item
-    async function deleteItem(itemId) {
-        try {
-            await apiCall(`/waiter/orders/${currentOrder.id}/items/${itemId}`, 'DELETE');
-            showToast('Item o\'chirildi', 'success');
-            await loadOrderItems();
-        } catch (err) {
-            showToast('Xatolik: ' + err.message, 'error');
-        }
-    }
-
-    // Submit order
-    async function submitOrder() {
-        if (!currentOrder.items || currentOrder.items.length === 0) {
-            showToast('Hech bo\'lmaganda bitta item qo\'shing!', 'error');
+        if (act === 'note') {
+            state.modalOpen = true;
+            const { el, close } = openModal({
+                title: '<i class="ri-chat-1-line"></i> Izoh oshpazga',
+                size: 'sm',
+                onClose: () => { state.modalOpen = false; },
+                body: `
+                    <p class="muted" style="margin-bottom:12px">${esc(item.menu_item_name)}</p>
+                    <input class="input" id="n-text" maxlength="200" value="${esc(item.note || '')}" placeholder="Masalan: piyozsiz">
+                    <div class="btn-row" style="margin-top:16px"><button class="btn btn-secondary" data-close>Bekor</button><button class="btn btn-primary" id="n-save">Saqlash</button></div>`,
+            });
+            const input = el.querySelector('#n-text');
+            input.focus();
+            el.querySelector('#n-save').addEventListener('click', async () => {
+                const note = input.value.trim() || null;
+                close();
+                await run(async () => {
+                    await apiCall(`/waiter/orders/${o.id}/items/${itemId}`, 'PATCH', { note });
+                    await reloadCurrent(); renderTicket();
+                });
+            });
             return;
         }
-        
-        try {
-            await apiCall(`/waiter/orders/${currentOrder.id}/submit`, 'POST', {});
-            showToast('Buyurtma yuborildi!', 'success');
-            currentOrder = null;
-            
-            container.querySelector('#order-header').textContent = 'Buyurtma tanlang';
-            container.querySelector('#order-content').innerHTML = '<div style="text-align: center; padding: 40px; color: var(--text-muted);"><p>Stol tanlang yoki buyurtma oching</p></div>';
-            
+
+        if (act === 'del' || (act === 'dec' && item.qty <= 1)) {
+            if (act === 'del' && !(await confirmDialog({ title: `${item.menu_item_name} o'chirilsinmi?`, confirmText: "O'chirish", danger: true }))) return;
+            await run(async () => {
+                await apiCall(`/waiter/orders/${o.id}/items/${itemId}`, 'DELETE');
+                await reloadCurrent(); renderSide(); renderMenu(); renderTicket();
+            });
+            return;
+        }
+
+        await run(async () => {
+            if (act === 'inc' || act === 'dec') {
+                await apiCall(`/waiter/orders/${o.id}/items/${itemId}`, 'PATCH', { qty: item.qty + (act === 'inc' ? 1 : -1) });
+            } else if (act === 'serve') {
+                await apiCall(`/waiter/orders/${o.id}/items/${itemId}/serve`, 'POST');
+                showToast(`${item.menu_item_name} mijozga berildi`, 'success');
+            }
+            await reloadCurrent(); renderSide(); renderMenu(); renderTicket();
+        });
+    }
+
+    async function submitOrder() {
+        const o = state.current;
+        await run(async () => {
+            await apiCall(`/waiter/orders/${o.id}/submit`, 'POST', {});
+            showToast(`Stol ${o.table_no}: buyurtma oshxonaga yuborildi`, 'success');
             await loadOrders();
-            await loadTables();
-        } catch (err) {
-            showToast('Xatolik: ' + err.message, 'error');
-        }
+            await reloadCurrent();
+            renderAll();
+        });
     }
 
-    // Initialize
-    async function init() {
+    async function cancelOrder() {
+        const o = state.current;
+        const ok = await confirmDialog({
+            title: 'Buyurtma bekor qilinsinmi?',
+            text: `Stol ${o.table_no} bo'shatiladi. Bu amalni qaytarib bo'lmaydi.`,
+            confirmText: 'Bekor qilish',
+            danger: true,
+        });
+        if (!ok) return;
+        await run(async () => {
+            await apiCall(`/waiter/orders/${o.id}/cancel`, 'POST');
+            showToast('Buyurtma bekor qilindi', 'success');
+            state.current = null;
+            await Promise.all([loadOrders(), loadTables()]);
+            renderAll();
+        });
+    }
+
+    // ------------------------------------------------------------------
+    // Hodisalar
+    // ------------------------------------------------------------------
+    page.addEventListener('click', (e) => {
+        const tab = e.target.closest('.waiter-side .segmented button');
+        if (tab) { state.sideTab = tab.dataset.tab; renderSide(); return; }
+
+        const tile = e.target.closest('[data-order]');
+        if (tile) { selectOrder(Number(tile.dataset.order)); return; }
+
+        const table = e.target.closest('[data-table]');
+        if (table) { openTable(Number(table.dataset.table), table.dataset.tableNo); return; }
+
+        const cat = e.target.closest('[data-cat]');
+        if (cat) { state.category = cat.dataset.cat; renderMenu(); $('#menu-scroll').scrollTop = 0; return; }
+
+        const dishEl = e.target.closest('[data-dish]');
+        if (dishEl) {
+            const dish = state.dishes.get(Number(dishEl.dataset.dish));
+            if (dish.variants.length) openDishModal(dish);
+            else addDish(dish.id);
+            return;
+        }
+
+        const act = e.target.closest('[data-act]');
+        if (act) { itemAction(Number(act.closest('[data-item]').dataset.item), act.dataset.act); return; }
+
+        if (e.target.closest('#submit-order')) submitOrder();
+        else if (e.target.closest('#cancel-order')) cancelOrder();
+        else if (e.target.closest('#ticket-close')) closeTicket();
+    });
+
+    page.addEventListener('contextmenu', (e) => {
+        // Taomni uzoq bosish / o'ng tugma - variant va izoh bilan qo'shish oynasi
+        const dishEl = e.target.closest('[data-dish]');
+        if (!dishEl) return;
+        e.preventDefault();
+        openDishModal(state.dishes.get(Number(dishEl.dataset.dish)));
+    });
+
+    page.addEventListener('input', (e) => {
+        if (e.target.id === 'menu-search') { state.menuQuery = e.target.value; renderMenu(); }
+        if (e.target.id === 'order-search') { state.orderQuery = e.target.value; renderSide(); }
+    });
+
+    // Oshxona taomni tayyor qilsa ofitsiant darhol ko'rsin
+    const stopPolling = poll(async () => {
+        if (state.busy || state.modalOpen) return;
         try {
-            // Load menu data first
-            menuData = await apiCall('/waiter/menu', 'GET');
-            
-            // Load orders and tables
-            await Promise.all([
-                loadOrders(),
-                loadTables()
-            ]);
-
-            // New order button handler
-            const newOrderBtn = container.querySelector('#new-order-btn');
-            if (newOrderBtn) {
-                newOrderBtn.addEventListener('click', async () => {
-                    try {
-                        const tables = await apiCall('/waiter/tables/free', 'GET');
-                        if (!tables || tables.length === 0) {
-                            showToast('Bo\'sh stol yo\'q!', 'error');
-                            return;
-                        }
-                        
-                        const selectedTable = tables[0]; // Select first free table
-                        await openOrderForTable(selectedTable.id, selectedTable.table_no);
-                    } catch (err) {
-                        showToast('Xatolik: ' + err.message, 'error');
-                    }
-                });
+            await Promise.all([loadOrders(), loadTables()]);
+            if (state.current) {
+                const fresh = state.orders.find(o => o.id === state.current.id);
+                if (!fresh) state.current = null;
+                else state.current = fresh;
             }
-        } catch (err) {
-            console.error('Init error:', err);
-            showToast('Yangilashda xatolik: ' + err.message, 'error');
-        }
-    }
+            renderSide();
+            renderTicket();
+            if (!state.current) renderMain();
+        } catch { /* keyingi safar */ }
+    }, 10000);
+    page.cleanup = stopPolling;
 
-    // Modal elements
-    const modal = container.querySelector('#add-item-modal');
-    const cancelBtn = container.querySelector('#modal-cancel-btn');
-    const addBtn = container.querySelector('#modal-add-btn');
+    // ------------------------------------------------------------------
+    try {
+        await Promise.all([loadMenu(), loadOrders(), loadTables()]);
+    } catch { /* toast ko'rsatilgan */ }
+    renderAll();
 
-    // Modal button handlers
-    if (cancelBtn) {
-        cancelBtn.addEventListener('click', () => {
-            modal.style.display = 'none';
-        });
-    }
-
-    if (addBtn) {
-        addBtn.addEventListener('click', async () => {
-            if (!modalItemData) return;
-
-            const qty = parseInt(container.querySelector('#modal-qty').value) || 1;
-            const variantSelect = container.querySelector('#modal-variant-select');
-            const variantId = variantSelect && variantSelect.value ? parseInt(variantSelect.value) : null;
-            const note = container.querySelector('#modal-note').value.trim() || null;
-
-            if (qty < 1) {
-                showToast('Miqdor 1 dan katta bo\'lishi kerak!', 'error');
-                return;
-            }
-
-            try {
-                console.log('🔵 Adding item to order:', { 
-                    orderId: currentOrder.id, 
-                    itemId: modalItemData.itemId, 
-                    qty, 
-                    variantId, 
-                    note 
-                });
-                await apiCall(`/waiter/orders/${currentOrder.id}/items`, 'POST', {
-                    menu_item_id: modalItemData.itemId,
-                    qty: qty,
-                    variant_id: variantId,
-                    note: note
-                });
-                showToast('✅ Item qo\'shildi!', 'success');
-                modal.style.display = 'none';
-                await loadOrderItems();
-            } catch (err) {
-                console.error('❌ Add item error:', err);
-                showToast('❌ Xatolik: ' + err.message, 'error');
-            }
-        });
-    }
-
-    // Close modal on background click
-    if (modal) {
-        modal.addEventListener('click', (e) => {
-            if (e.target === modal) {
-                modal.style.display = 'none';
-            }
-        });
-    }
-
-    // Logout handler
-    const logoutBtn = container.querySelector('#logout-btn-top');
-    if (logoutBtn) {
-        logoutBtn.addEventListener('click', () => {
-            store.logout();
-            window.dispatchEvent(new CustomEvent('navTo', { detail: '/login' }));
-        });
-    }
-
-    init();
-
-    return container;
+    return page;
 }

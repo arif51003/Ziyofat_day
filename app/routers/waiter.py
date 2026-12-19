@@ -1,7 +1,7 @@
 from datetime import datetime
 
 from fastapi import APIRouter, HTTPException
-from sqlalchemy import false, or_, select
+from sqlalchemy import false, func, or_, select
 from sqlalchemy.orm import selectinload
 
 from app.constants import ACTIVE_ORDER_STATUSES, NON_KITCHEN_STATIONS
@@ -184,7 +184,7 @@ def get_free_tables(user: waiter_user, db: db_dep):
             DiningTable.restaurant_id == user.restaurant_id,
             DiningTable.status == "free",
         )
-        .order_by(DiningTable.table_no)
+        .order_by(func.length(DiningTable.table_no), DiningTable.table_no)  # 2 < 10
     )
     tables = db.scalars(stmt).all()
 

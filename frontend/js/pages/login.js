@@ -1,5 +1,6 @@
 import { store, showToast, escapeHtml as esc } from '../store.js';
 import { apiCall } from '../api.js';
+import { authHero, confirmDialog } from '../ui.js';
 
 function userFromResponse(u) {
     return {
@@ -40,48 +41,44 @@ export default async function renderLogin() {
 
     const deviceBanner = device
         ? `
-            <div style="background: var(--c-primary-alpha, rgba(99,102,241,0.1)); border-radius: 8px; padding: 12px; margin-bottom: 20px; text-align: left;">
-                <div style="font-weight: 600; font-size: 1.05rem;"><i class="ri-store-2-line"></i> ${esc(device.restaurant?.name)}</div>
-                <div style="color: var(--text-muted); font-size: 0.85rem; margin-top: 2px;"><i class="ri-tablet-line"></i> ${esc(device.name)}</div>
+            <div class="device-banner">
+                <i class="ri-store-2-line"></i>
+                <div><div class="t">${esc(device.restaurant?.name)}</div><div class="s"><i class="ri-tablet-line" style="font-size:inherit;color:inherit"></i> ${esc(device.name)}</div></div>
             </div>`
         : `
-            <div style="background: rgba(245,158,11,0.1); border-radius: 8px; padding: 12px; margin-bottom: 20px; text-align: left; font-size: 0.9rem;">
-                <div style="font-weight: 600; color: var(--c-warning);"><i class="ri-error-warning-line"></i> Bu qurilma faollashtirilmagan</div>
-                <div style="color: var(--text-muted); margin-top: 4px;">Xodimlar (ofitsiant, oshxona, kassa) faqat faollashtirilgan qurilmadan kira oladi. Bu yerda faqat admin restoran kodi bilan kira oladi.</div>
-                <button type="button" class="btn btn-primary" id="go-activate-btn" style="margin-top: 10px; width: 100%;">
-                    <i class="ri-shield-keyhole-line"></i> Qurilmani faollashtirish
-                </button>
+            <div class="device-banner warn">
+                <div class="head"><i class="ri-error-warning-line"></i> Bu qurilma faollashtirilmagan</div>
+                <p>Ofitsiant, oshxona va kassa xodimlari faqat faollashtirilgan qurilmadan kiradi. Bu yerda restoran egasi yoki admini restoran kodi bilan kira oladi.</p>
+                <button type="button" class="btn btn-secondary btn-sm" id="go-activate-btn"><i class="ri-shield-keyhole-line"></i> Qurilmani faollashtirish</button>
             </div>`;
 
     const codeField = device
         ? ''
         : `
-                <div class="input-group" style="text-align: left;">
-                    <label class="input-label">Restoran kodi (faqat admin)</label>
+                <div class="input-group">
+                    <label class="input-label">Restoran kodi</label>
                     <input type="text" id="restaurant_code" name="restaurant_code" class="input-field" placeholder="masalan: ziyofat" autocapitalize="off">
-                    <small style="color: var(--text-muted);">Platforma egasi bo'sh qoldiradi</small>
+                    <span class="input-hint">Platforma egasi bo'sh qoldiradi</span>
                 </div>`;
 
     container.innerHTML = `
-        <div class="login-card glass">
-            <div class="brand-icon">
-                <i class="ri-restaurant-2-fill"></i>
-            </div>
+        ${authHero()}
+        <div class="login-panel"><div class="login-card">
             <h1 class="login-title">Tizimga kirish</h1>
-            <p class="login-subtitle">Ziyofat-day boshqaruv paneli</p>
+            <p class="login-subtitle">Xush kelibsiz! Davom etish uchun hisobingizga kiring.</p>
 
             ${deviceBanner}
 
             <form id="login-form">
                 ${codeField}
 
-                <div class="input-group" style="text-align: left;">
-                    <label class="input-label">Login (Username)</label>
+                <div class="input-group">
+                    <label class="input-label">Login</label>
                     <input type="text" id="username" name="username" class="input-field" placeholder="login" autocapitalize="off" required>
                 </div>
 
-                <div class="input-group" style="text-align: left; margin-bottom: 32px;">
-                    <label class="input-label">Parol (Password)</label>
+                <div class="input-group">
+                    <label class="input-label">Parol</label>
                     <input type="password" id="password" name="password" class="input-field" placeholder="••••••••" required>
                 </div>
 
@@ -90,14 +87,14 @@ export default async function renderLogin() {
                 </button>
             </form>
 
-            <p style="margin-top: 20px; text-align: center; font-size: 0.9rem;">
+            <p class="login-foot">
                 ${device
-                    ? `<a href="#" id="forget-device-link" style="color: var(--text-muted);">Bu qurilmani boshqa restoranga o'tkazish</a>`
+                    ? `<a href="#" id="forget-device-link">Bu qurilmani boshqa restoranga o'tkazish</a>`
                     : allowRegistration
-                        ? `Restoraningiz yo'qmi? <a href="#" id="go-register-link" style="color: var(--c-primary);">Ro'yxatdan o'ting</a>`
-                        : `<span style="color: var(--text-muted);">Restoraningizni ulash uchun platforma administratoriga murojaat qiling</span>`}
+                        ? `Restoraningiz yo'qmi? <a href="#" id="go-register-link">Ro'yxatdan o'ting</a>`
+                        : `<span>Restoraningizni ulash uchun platforma administratoriga murojaat qiling</span>`}
             </p>
-        </div>
+        </div></div>
     `;
 
     const form = container.querySelector('#login-form');
@@ -116,7 +113,7 @@ export default async function renderLogin() {
         }
 
         submitBtn.disabled = true;
-        submitBtn.innerHTML = '<i class="ri-loader-4-line" style="animation: spin 1s linear infinite;"></i> Tekshirilmoqda...';
+        submitBtn.innerHTML = '<i class="ri-loader-4-line spin"></i> Tekshirilmoqda...';
 
         try {
             const body = new URLSearchParams();
@@ -147,9 +144,15 @@ export default async function renderLogin() {
         window.dispatchEvent(new CustomEvent('navTo', { detail: '/register' }));
     });
 
-    container.querySelector('#forget-device-link')?.addEventListener('click', (e) => {
+    container.querySelector('#forget-device-link')?.addEventListener('click', async (e) => {
         e.preventDefault();
-        if (confirm('Bu qurilma restoranidan uziladi. Qayta ishlatish uchun admin uni yana faollashtirishi kerak bo\'ladi. Davom etasizmi?')) {
+        const ok = await confirmDialog({
+            title: 'Qurilma restorandan uzilsinmi?',
+            text: "Qayta ishlatish uchun admin uni yana faollashtirishi kerak bo'ladi.",
+            confirmText: 'Uzish',
+            danger: true,
+        });
+        if (ok) {
             store.clearDevice();
             window.dispatchEvent(new CustomEvent('navTo', { detail: '/activate' }));
         }
@@ -157,10 +160,3 @@ export default async function renderLogin() {
 
     return container;
 }
-
-// Add global style for spin if not exist
-const style = document.createElement('style');
-style.innerHTML = `
-@keyframes spin { 100% { transform: rotate(360deg); } }
-`;
-document.head.appendChild(style);

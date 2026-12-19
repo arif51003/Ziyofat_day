@@ -1,222 +1,269 @@
-import { apiCall, showToast } from '../api.js';
-import { store, API_BASE, escapeHtml as esc } from '../store.js';
+import { apiCall } from '../api.js';
+import { store, API_BASE } from '../store.js';
+import { appBar, dateTime, emptyState, esc, initials, loading, money, ROLE_NAMES } from '../ui.js';
+
+const MONTHS = ['yan', 'fev', 'mar', 'apr', 'may', 'iyun', 'iyul', 'avg', 'sen', 'okt', 'noy', 'dek'];
+
+// "2026-08-14" -> "14 avg", "2026-08" -> "avg 2026"
+function periodLabel(p, long = false) {
+    const [y, m, d] = p.split('-').map(Number);
+    if (!d) return `${MONTHS[m - 1]} ${y}`;
+    return long ? `${d} ${MONTHS[m - 1]} ${y}` : `${d} ${MONTHS[m - 1]}`;
+}
+
+// O'qdagi qisqa yozuv: 1 500 000 -> "1,5 mln"
+function compact(n) {
+    if (n >= 1e6) return `${(n / 1e6).toLocaleString('uz-UZ', { maximumFractionDigits: 1 })} mln`;
+    if (n >= 1e3) return `${Math.round(n / 1e3)} ming`;
+    return String(n);
+}
+
+function niceStep(max, ticks = 4) {
+    const raw = max / ticks;
+    const pow = 10 ** Math.floor(Math.log10(raw || 1));
+    const f = raw / pow;
+    return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 2.5 ? 2.5 : f <= 5 ? 5 : 10) * pow;
+}
 
 export default async function renderAdmin() {
-    const container = document.createElement('div');
-    container.style.cssText = 'display: flex; flex-direction: column; height: 100%; overflow: hidden;';
-
-    // Foyda hisobotini faqat restoran egasi ko'radi; admin (menejer) - xodimlar va qurilmalarni
+    const page = document.createElement('div');
+    page.className = 'page';
     const isOwner = store.user?.role === 'owner';
     let period = 'daily';
     let days = 30;
+    let report = null;
 
-    container.innerHTML = `
-        <header style="display: flex; justify-content: space-between; align-items: center; padding: 16px 24px; border-bottom: 1px solid var(--c-border); background: var(--bg-secondary);">
-            <div>
-                <h1 style="margin: 0; font-size: 1.2rem;">${isOwner ? 'Restoran egasi paneli' : 'Admin paneli'}</h1>
-                <p style="margin: 4px 0 0; color: var(--text-muted); font-size: 0.9rem;">${esc(store.user?.username) || 'Admin'}</p>
-            </div>
-            <div style="display: flex; gap: 12px; align-items: center;">
-                <a href="${API_BASE}/admin/" style="padding: 8px 16px; background: var(--bg-primary); border: 1px solid var(--c-border); border-radius: 4px; color: var(--text-primary); text-decoration: none;">
-                    <i class="ri-settings-3-line"></i> Boshqaruv paneli
-                </a>
-                <button id="logout-btn-top" style="padding: 8px 16px; background: var(--c-danger-alpha); color: var(--c-danger); border: none; border-radius: 4px; cursor: pointer;">
-                    <i class="ri-logout-box-r-line"></i> Chiqish
-                </button>
-            </div>
-        </header>
-        <div style="flex: 1; overflow-y: auto; padding: 24px;">
-${isOwner ? `
-            <div style="margin-bottom: 24px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 12px;">
-                <div>
-                    <h2 style="margin-top: 0;">Daromad va Foyda Hisoboti</h2>
-                    <p style="color: var(--text-muted); margin: 0;">Mahsulot tan narxidan kelib chiqib hisoblangan sof foyda</p>
-                </div>
-
-                <div style="display: flex; gap: 12px; align-items: center;">
-                    <div style="display: flex; background: var(--bg-primary); padding: 4px; border-radius: 8px; border: 1px solid var(--c-border);">
-                        <button class="btn btn-primary" id="tab-daily" style="padding: 6px 16px; border-radius: 4px; font-weight: 500;">Kunlik</button>
-                        <button class="btn" id="tab-monthly" style="padding: 6px 16px; border-radius: 4px; font-weight: 500; background: transparent; border: 1px solid transparent; color: var(--text-muted);">Oylik</button>
+    page.innerHTML = `
+        ${appBar({
+            title: isOwner ? 'Restoran egasi' : 'Menejer',
+            icon: 'ri-dashboard-3-line',
+            extra: `<a class="btn btn-secondary btn-sm" href="${API_BASE}/admin/"><i class="ri-settings-3-line"></i> Boshqaruv paneli</a>`,
+        })}
+        <div class="page-body">
+            <div class="dash">
+                ${isOwner ? `
+                <div class="section-title">
+                    <div>
+                        <h2>Daromad va foyda</h2>
+                        <p>Yopilgan buyurtmalar bo'yicha; foyda taomlarning tan narxidan hisoblangan</p>
                     </div>
-                    <select id="days-select" class="input-field" style="width: auto;">
-                        <option value="7">Oxirgi 7 kun</option>
-                        <option value="30" selected>Oxirgi 30 kun</option>
-                        <option value="90">Oxirgi 90 kun</option>
-                        <option value="365">Oxirgi 1 yil</option>
-                    </select>
+                    <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
+                        <div class="segmented" id="period">
+                            <button data-p="daily" class="active">Kunlik</button>
+                            <button data-p="monthly">Oylik</button>
+                        </div>
+                        <select class="input" id="days" style="width:auto;height:42px">
+                            <option value="7">Oxirgi 7 kun</option>
+                            <option value="30" selected>Oxirgi 30 kun</option>
+                            <option value="90">Oxirgi 90 kun</option>
+                            <option value="365">Oxirgi 1 yil</option>
+                        </select>
+                    </div>
                 </div>
-            </div>
+                <div class="kpis" id="kpis"></div>
+                <div class="card chart-card">
+                    <div class="card-header"><h3>Daromad</h3><span class="muted" id="chart-range" style="font-size:.85rem"></span></div>
+                    <div class="card-body" id="chart">${loading()}</div>
+                </div>
+                <div class="card">
+                    <div class="card-header"><h3>Davrlar bo'yicha</h3></div>
+                    <div class="table-wrap" id="report-table"></div>
+                </div>` : ''}
 
-            <div id="summary-cards" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 16px; margin-bottom: 24px;"></div>
-
-            <div id="report-table"></div>
-            ` : ''}
-
-            <div style="${isOwner ? 'margin-top: 40px;' : ''}">
-                <h2 style="margin-top: 0;">Xodimlar va qurilmalar</h2>
-                <p style="color: var(--text-muted); margin: 0 0 16px;">${isOwner ? 'Adminlar va xodimlar' : 'Xodimlar'}; 30 kundan beri kirmagan faollari sariq rangda. Ishdan ketgan bo'lsa, <a href="${API_BASE}/admin/user/list" style="color: var(--c-primary);">boshqaruv panelida</a> ularni faol emas qiling. Yo'qolgan qurilmani <a href="${API_BASE}/admin/device/list" style="color: var(--c-primary);">Qurilmalar</a> bo'limida o'chiring.</p>
-                <div id="staff-activity"></div>
+                <div class="dash-grid">
+                    <div class="card">
+                        <div class="card-header">
+                            <h3>Xodimlar</h3>
+                            <a class="btn btn-ghost btn-sm" href="${API_BASE}/admin/user/list"><i class="ri-user-settings-line"></i> Boshqarish</a>
+                        </div>
+                        <div class="table-wrap" id="staff">${loading()}</div>
+                    </div>
+                    <div class="card">
+                        <div class="card-header">
+                            <h3>Qurilmalar</h3>
+                            <a class="btn btn-ghost btn-sm" href="${API_BASE}/admin/device/list"><i class="ri-tablet-line"></i> Boshqarish</a>
+                        </div>
+                        <div class="table-wrap" id="devices">${loading()}</div>
+                    </div>
+                </div>
             </div>
         </div>
-    `;
+        <div class="chart-tip hidden" id="tip"></div>`;
 
-    function money(n) {
-        return (n || 0).toLocaleString() + " so'm";
+    const $ = (s) => page.querySelector(s);
+
+    // ---------------- Hisobot ----------------
+    function renderKpis() {
+        const r = report;
+        const avg = r.total_orders ? Math.round(r.total_revenue / r.total_orders) : 0;
+        const margin = r.total_revenue ? Math.round((r.total_profit / r.total_revenue) * 100) : 0;
+        const kpi = (icon, tone, label, value, sub) => `
+            <div class="card kpi">
+                <div class="kpi-top"><span>${label}</span><span class="kpi-icon" style="background:var(--${tone}-soft);color:var(--${tone})"><i class="${icon}"></i></span></div>
+                <div class="kpi-value">${value}</div>
+                <div class="kpi-sub">${sub}</div>
+            </div>`;
+        $('#kpis').innerHTML = [
+            kpi('ri-money-dollar-circle-line', 'primary', 'Daromad', money(r.total_revenue), `${r.total_orders} ta buyurtma`),
+            kpi('ri-line-chart-line', 'success', 'Sof foyda', money(r.total_profit), `marja ${margin}%`),
+            kpi('ri-shopping-basket-2-line', 'warning', 'Tan narx', money(r.total_cost), 'mahsulot xarajati'),
+            kpi('ri-bill-line', 'info', "O'rtacha chek", money(avg), 'bir buyurtmaga'),
+        ].join('');
     }
 
-    function renderSummary(report) {
-        const cards = container.querySelector('#summary-cards');
-        cards.innerHTML = `
-            <div style="background: var(--bg-secondary); border: 1px solid var(--c-border); border-radius: var(--border-radius-md); padding: 16px;">
-                <div style="color: var(--text-muted); font-size: 0.85rem;">Buyurtmalar</div>
-                <div style="font-size: 1.4rem; font-weight: 600; margin-top: 4px;">${report.total_orders}</div>
-            </div>
-            <div style="background: var(--bg-secondary); border: 1px solid var(--c-border); border-radius: var(--border-radius-md); padding: 16px;">
-                <div style="color: var(--text-muted); font-size: 0.85rem;">Jami daromad</div>
-                <div style="font-size: 1.4rem; font-weight: 600; margin-top: 4px; color: var(--c-success);">${money(report.total_revenue)}</div>
-            </div>
-            <div style="background: var(--bg-secondary); border: 1px solid var(--c-border); border-radius: var(--border-radius-md); padding: 16px;">
-                <div style="color: var(--text-muted); font-size: 0.85rem;">Tan narx sarfi</div>
-                <div style="font-size: 1.4rem; font-weight: 600; margin-top: 4px; color: var(--c-warning);">${money(report.total_cost)}</div>
-            </div>
-            <div style="background: var(--bg-secondary); border: 1px solid var(--c-border); border-radius: var(--border-radius-md); padding: 16px;">
-                <div style="color: var(--text-muted); font-size: 0.85rem;">Sof foyda</div>
-                <div style="font-size: 1.4rem; font-weight: 600; margin-top: 4px; color: var(--c-primary);">${money(report.total_profit)}</div>
-            </div>
-        `;
-    }
-
-    function renderTable(report) {
-        const wrap = container.querySelector('#report-table');
-
-        if (!report.buckets || report.buckets.length === 0) {
-            wrap.innerHTML = `
-                <div style="text-align: center; padding: 40px; color: var(--text-muted); background: var(--bg-secondary); border-radius: var(--border-radius-md); border: 1px solid var(--c-border);">
-                    <p>Tanlangan davrda yopilgan buyurtma topilmadi</p>
-                </div>
-            `;
+    function renderChart() {
+        const wrap = $('#chart');
+        const data = report.buckets;
+        $('#chart-range').textContent = `${periodLabel(report.from_date.slice(0, 10), true)} — ${periodLabel(report.to_date.slice(0, 10), true)}`;
+        if (!data.length || !data.some(b => b.revenue)) {
+            wrap.innerHTML = emptyState('ri-bar-chart-2-line', "Bu davrda yopilgan buyurtma yo'q");
             return;
         }
 
-        const rowsHTML = [...report.buckets].reverse().map(b => `
-            <div class="cashier-row">
-                <div>${esc(b.period)}</div>
-                <div>${b.orders_count}</div>
-                <div style="font-family: monospace; color: var(--c-success);">${money(b.revenue)}</div>
-                <div style="font-family: monospace; color: var(--c-warning);">${money(b.cost)}</div>
-                <div style="font-family: monospace; font-weight: 600; color: var(--c-primary);">${money(b.profit)}</div>
-            </div>
-        `).join('');
+        const W = Math.max(320, wrap.clientWidth - 40);
+        const H = 280;
+        const pad = { t: 16, r: 8, b: 28, l: 64 };
+        const iw = W - pad.l - pad.r;
+        const ih = H - pad.t - pad.b;
+        const maxV = Math.max(...data.map(b => b.revenue));
+        const step = niceStep(maxV);
+        const top = Math.ceil(maxV / step) * step;
+        const y = (v) => pad.t + ih - (v / top) * ih;
+        const slot = iw / data.length;
+        const gap = Math.min(2 + slot * 0.25, 14);   // ustunlar orasida kamida 2px bo'shliq
+        const bw = Math.max(2, slot - gap);
+        const r = Math.min(4, bw / 2);
+        const labelEvery = Math.ceil(data.length / Math.floor(iw / 56));
 
-        wrap.innerHTML = `
-            <div class="cashier-list">
-                <div class="cashier-row header">
-                    <div>Davr</div>
-                    <div>Buyurtmalar</div>
-                    <div>Daromad</div>
-                    <div>Tan narx</div>
-                    <div>Foyda</div>
-                </div>
-                ${rowsHTML}
-            </div>
-        `;
+        let grid = '';
+        for (let v = 0; v <= top + 1e-6; v += step) {
+            grid += `<line x1="${pad.l}" x2="${W - pad.r}" y1="${y(v)}" y2="${y(v)}" stroke="${v ? '#efe9e3' : '#d6cec5'}"/>
+                     <text x="${pad.l - 10}" y="${y(v) + 4}" text-anchor="end" fill="#8f867d" font-size="12">${compact(v)}</text>`;
+        }
+
+        const bars = data.map((b, i) => {
+            const x = pad.l + i * slot + gap / 2;
+            const h = Math.max(0, pad.t + ih - y(b.revenue));
+            const by = pad.t + ih - h;
+            // Faqat yuqori burchaklar yumaloq, pastki tomoni o'qqa tayangan
+            const path = h <= 0 ? '' : h < r
+                ? `M${x},${by + h}V${by}H${x + bw}V${by + h}Z`
+                : `M${x},${pad.t + ih}V${by + r}Q${x},${by} ${x + r},${by}H${x + bw - r}Q${x + bw},${by} ${x + bw},${by + r}V${pad.t + ih}Z`;
+            const label = i % labelEvery === 0
+                ? `<text x="${x + bw / 2}" y="${H - 8}" text-anchor="middle" fill="#8f867d" font-size="12">${periodLabel(b.period)}</text>` : '';
+            return `<g data-i="${i}">
+                <rect x="${pad.l + i * slot}" y="${pad.t}" width="${slot}" height="${ih}" fill="transparent" class="hit"/>
+                <path d="${path}" fill="var(--primary)" class="bar"/>
+                ${label}</g>`;
+        }).join('');
+
+        wrap.innerHTML = `<svg class="chart" viewBox="0 0 ${W} ${H}" role="img" aria-label="Davrlar bo'yicha daromad">${grid}${bars}</svg>`;
+
+        const tip = $('#tip');
+        const svg = wrap.querySelector('svg');
+        svg.addEventListener('mousemove', (e) => {
+            const g = e.target.closest('g[data-i]');
+            svg.querySelectorAll('.bar').forEach(p => p.setAttribute('opacity', g ? '0.45' : '1'));
+            if (!g) { tip.classList.add('hidden'); return; }
+            g.querySelector('.bar').setAttribute('opacity', '1');
+            const b = data[Number(g.dataset.i)];
+            tip.innerHTML = `
+                <div class="d">${periodLabel(b.period, true)}</div>
+                <div class="r"><span>Daromad</span><b>${money(b.revenue)}</b></div>
+                <div class="r"><span>Tan narx</span>${money(b.cost)}</div>
+                <div class="r"><span>Foyda</span>${money(b.profit)}</div>
+                <div class="r"><span>Buyurtmalar</span>${b.orders_count}</div>`;
+            tip.classList.remove('hidden');
+            const tx = Math.min(e.clientX + 14, window.innerWidth - tip.offsetWidth - 8);
+            tip.style.left = `${tx}px`;
+            tip.style.top = `${e.clientY - tip.offsetHeight - 12}px`;
+        });
+        svg.addEventListener('mouseleave', () => {
+            tip.classList.add('hidden');
+            svg.querySelectorAll('.bar').forEach(p => p.setAttribute('opacity', '1'));
+        });
+    }
+
+    function renderTable() {
+        const rows = [...report.buckets].reverse();
+        $('#report-table').innerHTML = rows.length ? `
+            <table class="table">
+                <thead><tr><th>Davr</th><th class="r">Buyurtmalar</th><th class="r">Daromad</th><th class="r">Tan narx</th><th class="r">Foyda</th></tr></thead>
+                <tbody>${rows.map(b => `
+                    <tr>
+                        <td>${periodLabel(b.period, true)}</td>
+                        <td class="r num">${b.orders_count}</td>
+                        <td class="r num">${money(b.revenue)}</td>
+                        <td class="r num muted">${money(b.cost)}</td>
+                        <td class="r num" style="font-weight:600">${money(b.profit)}</td>
+                    </tr>`).join('')}
+                </tbody>
+            </table>` : emptyState('ri-file-chart-line', "Ma'lumot yo'q");
     }
 
     async function loadReport() {
-        const wrap = container.querySelector('#report-table');
-        wrap.innerHTML = `
-            <div style="text-align: center; padding: 40px; color: var(--text-muted);">
-                <i class="ri-loader-4-line" style="font-size: 32px; animation: spin 1s linear infinite;"></i>
-                <p>Hisobot yuklanmoqda...</p>
-            </div>
-        `;
+        $('#chart').innerHTML = loading('Hisobot yuklanmoqda...');
         try {
-            const report = await apiCall(`/reports/revenue?period=${period}&days=${days}`, 'GET');
-            renderSummary(report);
-            renderTable(report);
-        } catch (error) {
-            showToast('Hisobot yuklanishida xatolik: ' + error.message, 'error');
+            report = await apiCall(`/reports/revenue?period=${period}&days=${days}`, 'GET');
+            renderKpis(); renderChart(); renderTable();
+        } catch {
+            $('#chart').innerHTML = emptyState('ri-error-warning-line', "Hisobotni yuklab bo'lmadi");
         }
     }
 
-    const tabDaily = container.querySelector('#tab-daily');
-    const tabMonthly = container.querySelector('#tab-monthly');
-    if (isOwner) {
-
-    tabDaily.addEventListener('click', () => {
-        period = 'daily';
-        tabDaily.className = 'btn btn-primary';
-        tabDaily.style.background = '';
-        tabDaily.style.color = '';
-        tabMonthly.className = 'btn';
-        tabMonthly.style.background = 'transparent';
-        tabMonthly.style.color = 'var(--text-muted)';
-        loadReport();
-    });
-
-    tabMonthly.addEventListener('click', () => {
-        period = 'monthly';
-        tabMonthly.className = 'btn btn-primary';
-        tabMonthly.style.background = '';
-        tabMonthly.style.color = '';
-        tabDaily.className = 'btn';
-        tabDaily.style.background = 'transparent';
-        tabDaily.style.color = 'var(--text-muted)';
-        loadReport();
-    });
-
-    container.querySelector('#days-select').addEventListener('change', (e) => {
-        days = parseInt(e.target.value);
-        loadReport();
-    });
-    }
-
-    container.querySelector('#logout-btn-top').addEventListener('click', () => {
-        store.logout();
-        window.dispatchEvent(new CustomEvent('navTo', { detail: '/login' }));
-    });
-
-    function fmtDate(v) {
-        return v ? new Date(v).toLocaleString('uz-UZ') : '—';
-    }
-
-    const roleNames = { waiter: 'Ofitsiant', kitchen: 'Oshxona', cashier: 'Kassir', admin: 'Admin (menejer)', owner: 'Restoran egasi' };
-
-    async function loadStaffActivity() {
-        const wrap = container.querySelector('#staff-activity');
+    // ---------------- Xodimlar va qurilmalar ----------------
+    async function loadStaff() {
         try {
             const data = await apiCall('/reports/staff-activity?days=30', 'GET');
-            const staffRows = data.staff.map(u => `
-                <div style="display: grid; grid-template-columns: 1.4fr 1fr 1.2fr 0.8fr; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--c-border); ${u.stale ? 'background: rgba(245,158,11,0.12);' : ''}">
-                    <div><strong>${esc(u.username)}</strong>${u.full_name ? `<div style="color: var(--text-muted); font-size: 0.85rem;">${esc(u.full_name)}</div>` : ''}</div>
-                    <div>${esc(roleNames[u.role] || u.role)}</div>
-                    <div>${fmtDate(u.last_login_at)}</div>
-                    <div style="color: ${u.is_active ? 'var(--c-success)' : 'var(--c-danger)'};">${u.is_active ? 'Faol' : 'Faol emas'}</div>
-                </div>`).join('');
-            const deviceRows = data.devices.length ? data.devices.map(d => `
-                <div style="display: grid; grid-template-columns: 1.4fr 1.2fr 1.2fr 0.8fr; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--c-border);">
-                    <div><i class="ri-tablet-line"></i> ${esc(d.name)}</div>
-                    <div>${fmtDate(d.created_at)}</div>
-                    <div>${fmtDate(d.last_used_at)}</div>
-                    <div style="color: ${d.is_active ? 'var(--c-success)' : 'var(--c-danger)'};">${d.is_active ? 'Faol' : 'O\'chirilgan'}</div>
-                </div>`).join('') : '<div style="padding: 12px; color: var(--text-muted);">Hali faollashtirilgan qurilma yo\'q</div>';
-            const head = (cols) => `<div style="display: grid; grid-template-columns: ${cols}; gap: 8px; padding: 10px 12px; font-weight: 600; color: var(--text-muted); border-bottom: 1px solid var(--c-border);">`;
-            wrap.innerHTML = `
-                <div style="background: var(--bg-secondary); border-radius: 8px; margin-bottom: 24px; overflow-x: auto;">
-                    ${head('1.4fr 1fr 1.2fr 0.8fr')}<div>Xodim</div><div>Rol</div><div>Oxirgi kirish</div><div>Holat</div></div>
-                    ${staffRows}
-                </div>
-                <div style="background: var(--bg-secondary); border-radius: 8px; overflow-x: auto;">
-                    ${head('1.4fr 1.2fr 1.2fr 0.8fr')}<div>Qurilma</div><div>Faollashtirilgan</div><div>Oxirgi ishlatilgan</div><div>Holat</div></div>
-                    ${deviceRows}
-                </div>`;
-        } catch (error) {
-            wrap.innerHTML = '';
+            $('#staff').innerHTML = `
+                <table class="table">
+                    <thead><tr><th>Xodim</th><th>Rol</th><th>Oxirgi kirish</th><th>Holat</th></tr></thead>
+                    <tbody>${data.staff.map(u => `
+                        <tr class="${u.stale ? 'stale' : ''}">
+                            <td><div class="person"><span class="avatar">${esc(initials(u.full_name || u.username))}</span>
+                                <div><div class="n">${esc(u.full_name || u.username)}</div><div class="u">@${esc(u.username)}</div></div></div></td>
+                            <td>${esc(ROLE_NAMES[u.role] || u.role)}</td>
+                            <td class="num">${u.last_login_at ? dateTime(u.last_login_at) : '<span class="muted">hech qachon</span>'}</td>
+                            <td>${!u.is_active ? '<span class="chip chip-muted">Faol emas</span>'
+                                : u.stale ? '<span class="chip chip-warning"><i class="ri-alarm-warning-line"></i>30+ kun kirmagan</span>'
+                                : '<span class="chip chip-success">Faol</span>'}</td>
+                        </tr>`).join('')}
+                    </tbody>
+                </table>`;
+            $('#devices').innerHTML = data.devices.length ? `
+                <table class="table">
+                    <thead><tr><th>Qurilma</th><th>Oxirgi ishlatilgan</th><th>Holat</th></tr></thead>
+                    <tbody>${data.devices.map(d => `
+                        <tr>
+                            <td><div class="person"><span class="avatar" style="background:var(--surface-3);color:var(--text-2)"><i class="ri-tablet-line"></i></span>
+                                <div><div class="n">${esc(d.name)}</div><div class="u">${dateTime(d.created_at)} dan</div></div></div></td>
+                            <td class="num">${d.last_used_at ? dateTime(d.last_used_at) : '<span class="muted">—</span>'}</td>
+                            <td>${d.is_active ? '<span class="chip chip-success">Faol</span>' : '<span class="chip chip-muted">O\'chirilgan</span>'}</td>
+                        </tr>`).join('')}
+                    </tbody>
+                </table>` : emptyState('ri-tablet-line', "Qurilma yo'q", 'Boshqaruv panelida qurilma qo\'shing');
+        } catch {
+            $('#staff').innerHTML = emptyState('ri-error-warning-line', "Yuklab bo'lmadi");
+            $('#devices').innerHTML = '';
         }
     }
 
-    if (isOwner) loadReport();
-    loadStaffActivity();
-
-    return container;
+    // ---------------- Hodisalar ----------------
+    if (isOwner) {
+        $('#period').addEventListener('click', (e) => {
+            const b = e.target.closest('button[data-p]');
+            if (!b || b.dataset.p === period) return;
+            period = b.dataset.p;
+            $('#period').querySelectorAll('button').forEach(x => x.classList.toggle('active', x === b));
+            loadReport();
+        });
+        $('#days').addEventListener('change', (e) => { days = Number(e.target.value); loadReport(); });
+        let resizeTimer;
+        const onResize = () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(() => report && renderChart(), 150); };
+        window.addEventListener('resize', onResize);
+        page.cleanup = () => window.removeEventListener('resize', onResize);
+        requestAnimationFrame(loadReport);   // grafik kengligi o'lchanishi uchun sahifa DOM'ga qo'shilgach
+    }
+    loadStaff();
+    return page;
 }
