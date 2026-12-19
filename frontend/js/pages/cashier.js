@@ -18,7 +18,7 @@ export default async function renderCashier() {
 
     page.innerHTML = `
         ${appBar({ title: 'Kassa', icon: 'ri-bank-card-line' })}
-        <div class="cashier-layout">
+        <div class="cashier-layout" data-view="list">
             <section class="cashier-list-pane">
                 <div class="cashier-toolbar">
                     <div class="segmented">
@@ -91,6 +91,7 @@ export default async function renderCashier() {
         const canClose = o.status === 'submitted' && o.remaining_amount === 0 && !pending.length;
         el.innerHTML = `
             <div class="bill-head">
+                <button class="btn btn-ghost btn-sm bill-back" id="bill-back"><i class="ri-arrow-left-line"></i> Ro'yxat</button>
                 <h3><span class="table-badge" style="background:var(--primary);color:#fff">${esc(o.table_no)}</span> Stol ${esc(o.table_no)}</h3>
                 <div class="sub">Buyurtma #${o.id} · ${dateTime(o.submitted_at || o.opened_at)}</div>
             </div>
@@ -125,8 +126,15 @@ export default async function renderCashier() {
         try { await fn(); } catch { /* toast */ } finally { state.busy = false; }
     }
 
+    // Telefonda ro'yxat va hisob alohida ekranlarda
+    function setView(view) {
+        $('.cashier-layout').dataset.view = view;
+        if (view === 'bill') $('.bill-items')?.scrollTo(0, 0);
+    }
+
     async function select(id) {
         state.selectedId = id;
+        setView('bill');
         renderCards();
         await run(async () => { await loadDetail(); renderBill(); });
     }
@@ -183,6 +191,7 @@ export default async function renderCashier() {
                         await apiCall(`/cashier/orders/${o.id}/close`, 'POST');
                         showToast(`Stol ${o.table_no}: to'landi va yopildi`, 'success');
                         state.selectedId = null;
+                        setView('list');
                     } catch { /* masalan yuborilmagan taom bor - xato ko'rsatilgan */ }
                 } else {
                     showToast(`${money(value)} qabul qilindi`, 'success');
@@ -201,6 +210,7 @@ export default async function renderCashier() {
             await apiCall(`/cashier/orders/${o.id}/close`, 'POST');
             showToast('Buyurtma yopildi', 'success');
             state.selectedId = null;
+            setView('list');
             await Promise.all([loadList(), loadDetail()]);
             renderCards(); renderBill();
         });
@@ -235,7 +245,7 @@ export default async function renderCashier() {
         const tab = e.target.closest('.cashier-toolbar .segmented button');
         if (tab) {
             state.tab = tab.dataset.tab;
-            state.selectedId = null; state.detail = null;
+            state.selectedId = null; state.detail = null; setView('list');
             $('#cards').innerHTML = loading();
             renderBill();
             run(async () => { await loadList(); renderCards(); });
@@ -243,7 +253,8 @@ export default async function renderCashier() {
         }
         const card = e.target.closest('[data-order]');
         if (card) { select(Number(card.dataset.order)); return; }
-        if (e.target.closest('#pay')) openPayment();
+        if (e.target.closest('#bill-back')) setView('list');
+        else if (e.target.closest('#pay')) openPayment();
         else if (e.target.closest('#close')) closeOrder();
         else if (e.target.closest('#print')) printReceipt();
     });
@@ -255,7 +266,7 @@ export default async function renderCashier() {
         if (state.busy || state.modalOpen || state.tab !== 'unpaid') return;
         try {
             await loadList();
-            if (state.selectedId && !state.orders.some(o => o.id === state.selectedId)) state.selectedId = null;
+            if (state.selectedId && !state.orders.some(o => o.id === state.selectedId)) { state.selectedId = null; setView('list'); }
             await loadDetail();
             renderCards(); renderBill();
         } catch { /* keyingi safar */ }

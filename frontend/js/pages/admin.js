@@ -37,7 +37,7 @@ export default async function renderAdmin() {
         ${appBar({
             title: isOwner ? 'Restoran egasi' : 'Menejer',
             icon: 'ri-dashboard-3-line',
-            extra: `<a class="btn btn-secondary btn-sm" href="${API_BASE}/admin/"><i class="ri-settings-3-line"></i> Boshqaruv paneli</a>`,
+            extra: `<a class="btn btn-secondary btn-sm" href="${API_BASE}/admin/"><i class="ri-settings-3-line"></i><span class="lbl">Boshqaruv paneli</span></a>`,
         })}
         <div class="page-body">
             <div class="dash">
@@ -121,7 +121,7 @@ export default async function renderAdmin() {
         }
 
         const W = Math.max(320, wrap.clientWidth - 40);
-        const H = 280;
+        const H = window.matchMedia('(max-width: 760px)').matches ? 220 : 280;   // CSS'dagi .chart balandligi bilan bir xil
         const pad = { t: 16, r: 8, b: 28, l: 64 };
         const iw = W - pad.l - pad.r;
         const ih = H - pad.t - pad.b;

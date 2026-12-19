@@ -410,8 +410,24 @@ hr { border: 0; border-top: 1px solid var(--border); margin: 18px 0; }
     .login-hero p { display: none; }
     .login-hero .brand-mark { display: none; }
 }
-@media (max-width: 720px) {
+@media (max-width: 760px) {
+    .appbar { padding: 0 12px; gap: 8px; height: 58px; }
+    .appbar-left, .appbar-right { gap: 8px; }
+    .appbar .brand-mark { width: 34px; height: 34px; font-size: 19px; border-radius: 10px; }
+    .appbar-title { font-size: 0.98rem; }
+    .appbar-sub { font-size: 0.78rem; }
+    .appbar .icon-btn { width: 36px; height: 36px; font-size: 1.1rem; }
+    .appbar .btn .lbl { display: none; }
+    .appbar .btn-sm { width: 36px; padding: 0; }
     .user-chip-text { display: none; }
-    .user-chip { padding: 3px; }
-    .page-body { padding: 16px; }
+    .user-chip { padding: 2px; border: 0; background: none; }
+    .user-chip .avatar { width: 32px; height: 32px; }
+    .page-body { padding: 14px; }
+
+    /* Modal pastdan chiqadigan varaq ko'rinishida */
+    .modal-overlay { align-items: flex-end; padding: 0; }
+    .modal { max-width: none !important; border-radius: 18px 18px 0 0; max-height: 92dvh; transform: translateY(24px); }
+    .modal-body { padding-bottom: calc(20px + env(safe-area-inset-bottom)); }
+    .toast-container { left: 12px; right: 12px; top: 10px; }
+    .toast { min-width: 0; max-width: none; }
 }

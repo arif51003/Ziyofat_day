@@ -22,11 +22,12 @@ export default async function renderWaiter() {
         orderQuery: '',
         busy: false,
         modalOpen: false,
+        view: 'side',        // telefonda ko'rinadigan bo'lim: side | menu | ticket
     };
 
     page.innerHTML = `
         ${appBar({ title: 'Ofitsiant', icon: 'ri-service-line' })}
-        <div class="waiter-layout">
+        <div class="waiter-layout" data-view="side">
             <aside class="waiter-side">
                 <div class="segmented" role="tablist">
                     <button data-tab="orders" class="active"><i class="ri-file-list-3-line"></i> Buyurtmalar <span class="count-badge" id="orders-count">0</span></button>
@@ -39,7 +40,8 @@ export default async function renderWaiter() {
             </aside>
             <section class="waiter-main" id="main"></section>
             <aside class="ticket" id="ticket"></aside>
-        </div>`;
+        </div>
+        <nav class="mobile-nav" id="mnav"></nav>`;
 
     const $ = (sel) => page.querySelector(sel);
 
@@ -207,6 +209,7 @@ export default async function renderWaiter() {
     // O'ng panel: buyurtma cheki
     // ------------------------------------------------------------------
     function renderTicket() {
+        renderNav();
         const el = $('#ticket');
         const o = state.current;
         if (!o) {
@@ -279,10 +282,33 @@ export default async function renderWaiter() {
             </div>`;
     }
 
+    // Telefonda: pastki navigatsiya va qaysi bo'lim ko'rinishi
+    function setView(view) {
+        state.view = view;
+        $('.waiter-layout').dataset.view = view;
+        renderNav();
+        page.querySelector(view === 'menu' ? '#menu-scroll' : view === 'ticket' ? '.ticket-items' : '#side-list')?.scrollTo?.(0, 0);
+    }
+
+    function renderNav() {
+        const o = state.current;
+        const fresh = (o?.items || []).filter(i => i.status === 'new').reduce((n, i) => n + i.qty, 0);
+        const ready = state.orders.reduce((n, x) => n + x.items.filter(i => i.status === 'ready').length, 0);
+        const btn = (view, icon, label, extra = '', disabled = false) => `
+            <button data-view-btn="${view}" class="${state.view === view ? 'active' : ''}" ${disabled ? 'disabled' : ''}>
+                <span class="mnav-icon"><i class="${icon}"></i>${extra}</span><span>${label}</span>
+            </button>`;
+        $('#mnav').innerHTML = `
+            ${btn('side', 'ri-file-list-3-line', 'Buyurtmalar', ready ? `<span class="count-badge success">${ready}</span>` : '')}
+            ${btn('menu', 'ri-restaurant-2-line', o ? `Menyu · ${esc(o.table_no)}` : 'Menyu', '', !o)}
+            ${btn('ticket', 'ri-file-paper-2-line', o ? money(o.total_amount, false) : 'Chek', fresh ? `<span class="count-badge">${fresh}</span>` : '', !o)}`;
+    }
+
     function renderAll() {
         renderSide();
         renderMain();
         renderTicket();
+        renderNav();
     }
 
     // ------------------------------------------------------------------
@@ -298,6 +324,8 @@ export default async function renderWaiter() {
         const o = state.orders.find(x => x.id === id);
         if (!o) return;
         state.current = o;
+        state.view = 'ticket';
+        $('.waiter-layout').dataset.view = 'ticket';
         renderAll();
         await run(async () => { await reloadCurrent(); renderSide(); renderMenu(); renderTicket(); });
     }
@@ -312,12 +340,15 @@ export default async function renderWaiter() {
             state.category = 'all';
             state.menuQuery = '';
             await reloadCurrent();
+            state.view = 'menu';
+            $('.waiter-layout').dataset.view = 'menu';
             renderAll();
         });
     }
 
     function closeTicket() {
         state.current = null;
+        setView('side');
         renderAll();
     }
 
@@ -334,6 +365,7 @@ export default async function renderWaiter() {
             }
             await reloadCurrent();
             renderSide(); renderMenu(); renderTicket();
+            page.querySelector('[data-view-btn="ticket"]')?.classList.add('bump');
         });
     }
 
@@ -460,6 +492,7 @@ export default async function renderWaiter() {
             await apiCall(`/waiter/orders/${o.id}/cancel`, 'POST');
             showToast('Buyurtma bekor qilindi', 'success');
             state.current = null;
+            setView('side');
             await Promise.all([loadOrders(), loadTables()]);
             renderAll();
         });
@@ -469,6 +502,9 @@ export default async function renderWaiter() {
     // Hodisalar
     // ------------------------------------------------------------------
     page.addEventListener('click', (e) => {
+        const viewBtn = e.target.closest('[data-view-btn]');
+        if (viewBtn) { setView(viewBtn.dataset.viewBtn); return; }
+
         const tab = e.target.closest('.waiter-side .segmented button');
         if (tab) { state.sideTab = tab.dataset.tab; renderSide(); return; }
 
@@ -517,8 +553,7 @@ export default async function renderWaiter() {
             await Promise.all([loadOrders(), loadTables()]);
             if (state.current) {
                 const fresh = state.orders.find(o => o.id === state.current.id);
-                if (!fresh) state.current = null;
-                else state.current = fresh;
+                if (!fresh) { state.current = null; setView('side'); } else state.current = fresh;
             }
             renderSide();
             renderTicket();
