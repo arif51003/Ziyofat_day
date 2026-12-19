@@ -2,6 +2,6 @@
 
 | Fayl | Muallif | Litsenziya | Manba |
 |---|---|---|---|
-| login-hero.jpg | Firespeaker | CC BY-SA 3.0 | https://commons.wikimedia.org/wiki/File:Dastorqon_for_Nooruz.jpg |
+| login-hero.jpg | R.zadorozhniy | CC BY-SA 4.0 | https://commons.wikimedia.org/wiki/File:BanketGP.jpg |
 
-960px qisqartirilgan nusxa. Muallif kirish sahifasida ham ko'rsatilgan.
+Asl o'lchamdagi nusxa (1920x1280). Muallif kirish sahifasida ham ko'rsatilgan.

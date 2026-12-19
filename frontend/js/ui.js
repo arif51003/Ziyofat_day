@@ -179,6 +179,6 @@ export function authHero() {
             <div class="brand-mark"><i class="ri-restaurant-2-fill"></i></div>
             <h2>Ziyofat Day</h2>
             <p>Buyurtma, oshxona va kassa — bitta tizimda. Ofitsiant stolni tanlaydi, oshpaz navbatni ko'radi, kassir bir bosishda hisobni yopadi.</p>
-            <span class="photo-credit">Foto: Firespeaker, <a href="https://commons.wikimedia.org/wiki/File:Dastorqon_for_Nooruz.jpg" target="_blank" rel="noopener">CC BY-SA 3.0</a></span>
+            <span class="photo-credit">Foto: R. Zadorozhniy, <a href="https://commons.wikimedia.org/wiki/File:BanketGP.jpg" target="_blank" rel="noopener">CC BY-SA 4.0</a></span>
         </aside>`;
 }
