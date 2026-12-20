@@ -1,0 +1,35 @@
+# Render Blueprint: Render.com -> New -> Blueprint -> shu repozitoriy.
+# Qo'llanma: DEPLOY-RENDER.md
+services:
+  - type: web
+    name: ziyofat-day
+    runtime: docker
+    plan: free
+    branch: main
+    healthCheckPath: /
+    envVars:
+      - key: PROJECT_NAME
+        value: Ziyofat Day
+      - key: DEBUG
+        value: "false"
+      - key: SECRET_KEY
+        generateValue: true
+      - key: ALLOW_PUBLIC_REGISTRATION
+        value: "false"
+      - key: WEB_CONCURRENCY
+        value: "1"
+      # Quyidagilarni Render o'zi so'raydi (Neon'dagi baza ma'lumotlari)
+      - key: DB_HOST
+        sync: false
+      - key: DB_USER
+        sync: false
+      - key: DB_PASSWORD
+        sync: false
+      - key: DB_NAME
+        sync: false
+      - key: DB_PORT
+        value: "5432"
+      - key: DB_SSLMODE
+        value: require
+      - key: PLATFORM_ADMIN_PATH
+        sync: false
