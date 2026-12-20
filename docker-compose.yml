@@ -1,0 +1,54 @@
+# Serverda ishga tushirish:  docker compose up -d --build
+# Sozlamalar shu papkadagi .env faylidan olinadi (namuna: .env.exam, qo'llanma: DEPLOY.md).
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${DB_USER}
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      POSTGRES_DB: ${DB_NAME}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER} -d ${DB_NAME}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  app:
+    build: .
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      # Baza shu compose ichidagi "db" konteynerida
+      DB_HOST: db
+      DB_PORT: 5432
+    volumes:
+      - media:/app/media_uploads
+    depends_on:
+      db:
+        condition: service_healthy
+
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      # Domen bo'lmasa ":80" (oddiy http, IP orqali).
+      # Domen bo'lsa .env da SITE_ADDRESS=ziyofat.uz - Caddy HTTPS sertifikatini o'zi oladi.
+      SITE_ADDRESS: ${SITE_ADDRESS:-:80}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - app
+
+volumes:
+  pgdata:
+  media:
+  caddy_data:
+  caddy_config:

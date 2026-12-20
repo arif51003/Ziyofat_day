@@ -1,0 +1,10 @@
+.git
+.venv
+.ruff_cache
+__pycache__
+*.pyc
+.env
+.env.*
+media_uploads
+*.pdf
+image.png
